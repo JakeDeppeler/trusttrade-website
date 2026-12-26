@@ -595,7 +595,7 @@ async function fetchAddr(q,list,inp){
     const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&countrycodes=au&limit=6&q='+encodeURIComponent(q),{headers:{'Accept':'application/json'}});
     const data=await r.json();
     if(!Array.isArray(data)||!data.length){list.classList.remove('on');return;}
-    list.innerHTML=data.map((d,i)=>`<div class="ac-item" data-i="${i}">${d.display_name}</div>`).join('');
+    list.textContent='';data.forEach((d,i)=>{const it=document.createElement('div');it.className='ac-item';it.dataset.i=i;it.textContent=String(d.display_name||'');list.appendChild(it);});
     list.classList.add('on');
     list.querySelectorAll('.ac-item').forEach((it,i)=>it.onclick=()=>{
       inp.value=data[i].display_name; list.classList.remove('on');
