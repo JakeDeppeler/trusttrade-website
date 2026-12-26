@@ -651,7 +651,19 @@ function selRow(cb){if(cb.checked)SEL.add(cb.value);else SEL.delete(cb.value);up
 function selAllRows(cb){document.querySelectorAll('.selbox').forEach(b=>{b.checked=cb.checked;if(cb.checked)SEL.add(b.value);else SEL.delete(b.value);});updateBulk();}
 function clearSel(){SEL.clear();document.querySelectorAll('.selbox').forEach(b=>b.checked=false);const a=$('selall');if(a)a.checked=false;updateBulk();}
 function updateBulk(){const bar=$('bulkbar');if(!bar)return;bar.style.display=SEL.size?'flex':'none';const n=$('bulkn');if(n)n.textContent=SEL.size;}
-async function bulkApprove(){const ids=[...SEL];if(!ids.length)return;ask(`Approve ${ids.length} application${ids.length>1?'s':''}?`,'Creates each tradie’s login + live listing, and logs each action.','Note (optional)',async r=>{closeM();let ok=0;for(const id of ids){const {data,error}=await sb.functions.invoke('approve-application',{body:{application_id:id}});if(!error&&data&&data.ok){ok++;await audit('application_approved','application',id,r||'bulk approve + provisioned');}}toast(ok+' approved. Profiles live.');pApps();});}
+async function bulkApprove(){const ids=[...SEL];if(!ids.length)return;ask(`Approve ${ids.length} application${ids.length>1?'s':''}?`,'Creates each tradie’s login + live listing, and logs each action.','Note (optional)',async r=>{closeM();toast('Approving '+ids.length+'…');let ok=0,hidden=0;const failed=[];
+ for(const id of ids){let data=null,error=null;try{({data,error}=await sb.functions.invoke('approve-application',{body:{application_id:id}}));}catch(e){error=e;}
+  if(!error&&data&&data.ok){ok++;if(data.docs_pending)hidden++;await audit('application_approved','application',id,r||'bulk approve + provisioned');}
+  else failed.push({id,why:await fnReason(data,error)});}
+ const done=ok+' approved'+(hidden?'. '+hidden+' hidden until they add more photos':ok?'. Profiles live':'')+'.';
+ SEL.clear();pApps();
+ if(!failed.length){toast(done);return;}
+ const {data:apps}=await sb.from('applications').select('id,business_name,full_name').in('id',failed.map(f=>f.id));
+ const nameOf=id=>{const a=(apps||[]).find(x=>x.id===id);return (a&&(a.business_name||a.full_name))||id;};
+ // A dialog, not a toast: the reasons need to stay up long enough to read.
+ modal(`<h3>${failed.length} not approved</h3><p>${esc(done)}</p>${failed.map(f=>`<p><b>${esc(nameOf(f.id))}</b><br>${esc(f.why)}</p>`).join('')}<div class="mf"><button class="btn g" onclick="closeM()">OK</button></div>`);});}
+// Why a server function failed. For a non-2xx reply the reason is in the response body, not in error.message.
+async function fnReason(data,error){if(data&&data.error)return data.error;try{const b=await error.context.json();if(b&&b.error)return b.error;}catch(e){}return (error&&error.message)||'Approve failed';}
 async function bulkReject(){const ids=[...SEL];if(!ids.length)return;ask(`Reject ${ids.length} application${ids.length>1?'s':''}?`,'They will be told what was missing. Audited.','Reason (what was missing)',async r=>{if(r.length<5){toast('Add a reason');return;}closeM();for(const id of ids){const {error}=await sb.from('applications').update({status:'rejected',rejection_reason:r,reviewed_at:new Date().toISOString()}).eq('id',id);if(!error)await audit('application_rejected','application',id,r);}toast(ids.length+' rejected');pApps();},true);}
 async function bulkHide(){const ids=[...SEL];if(!ids.length)return;ask(`Hide ${ids.length} listing${ids.length>1?'s':''}?`,'They stop showing in the app until restored. Reason is logged.','Why are you hiding these?',async r=>{if(r.length<9){toast('Reason too short');return;}closeM();for(const id of ids){const {error}=await sb.from('listings').update({status:'hidden'}).eq('id',id);if(!error)await audit('listing_hidden','listing',id,r);}pTradies();toastAction(ids.length+' hidden','Undo',async()=>{for(const id of ids){await sb.from('listings').update({status:'approved'}).eq('id',id);await audit('listing_restored','listing',id,'bulk undo');}pTradies();});},true);}
 function loading(t){$('main').innerHTML=`<h2>${t}</h2><div class="subt">Loading live data…</div><div class="card" style="margin-top:14px">${'<div class="shim"></div>'.repeat(6)}</div>`;}
@@ -702,7 +714,7 @@ async function loadCounts(){
  const cutoff=new Date(Date.now()+45*864e5).toISOString().slice(0,10);
  const [liveTr,ap,cust,rp,fl]=await Promise.all([
   sb.from('listings').select('*',{count:'exact',head:true}).eq('status','approved').is('deleted_at',null).not('is_demo','is',true),
-  sb.from('applications').select('*',{count:'exact',head:true}).eq('status','submitted'),
+  sb.from('applications').select('*',{count:'exact',head:true}).in('status',PENDING_APP),
   sb.from('profiles').select('*',{count:'exact',head:true}).in('role',['user','customer']).not('is_demo','is',true),
   sb.from('content_reports').select('*',{count:'exact',head:true}).eq('status','open'),
   sb.from('listings').select('*',{count:'exact',head:true}).is('deleted_at',null).not('is_demo','is',true).lt('licence_expiry_date',cutoff)]);
@@ -844,7 +856,7 @@ async function pDash(){loading('Dashboard');try{
  const realEnq=(enq.data||[]).filter(e=>!e.listing_id||!demoLids.has(e.listing_id));
  const live=listings.filter(l=>l.status==='approved').length;
  const activeSubs=(subs.data||[]).filter(s=>s.status==='active').length;
- const pending=(app.data||[]).filter(a=>a.status==='submitted').length;
+ const pending=(app.data||[]).filter(isPendingApp).length;
  const openRep=(rep.data||[]).filter(r=>r.status!=='resolved').length;
  const newTr7=listings.filter(l=>l.joined_at&&l.joined_at>d7).length;
  const nc7=await sb.from('profiles').select('*',{count:'exact',head:true}).in('role',['user','customer']).not('is_demo','is',true).gte('created_at',d7);const newCust7=nc7.count||0;
@@ -864,7 +876,7 @@ async function pDash(){loading('Dashboard');try{
  const a=series.slice(0,7).reduce((x,y)=>x+y,0),b=series.slice(7).reduce((x,y)=>x+y,0),t7=a?Math.round((b-a)/a*100):0;
  const homeowners=cust.count||0;
  const suspended=listings.filter(l=>l.status==='hidden').length;
- const newestApps=(app.data||[]).filter(x=>x.status==='submitted').sort((x,y)=>(y.created_at||'').localeCompare(x.created_at||'')).slice(0,5);
+ const newestApps=(app.data||[]).filter(isPendingApp).sort((x,y)=>(y.created_at||'').localeCompare(x.created_at||'')).slice(0,5);
  const ICO={wrench:'<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4l-6 6 2 2 6-6a4 4 0 0 0 5.4-5.4l-2.3 2.3-1.7-.3-.3-1.7 2.3-2.3z"/>',users:'<circle cx="9" cy="8" r="3.2"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0M16 6a3 3 0 0 1 0 6M20.5 20a5 5 0 0 0-4-4.9"/>',mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 7l8.5 6 8.5-6"/>',file:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',pause:'<rect x="7" y="5" width="3.5" height="14" rx="1"/><rect x="13.5" y="5" width="3.5" height="14" rx="1"/>',flag:'<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',users2:'<circle cx="9" cy="8" r="3.2"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0"/>',dollar:'<path d="M12 2v20"/><path d="M17 6.5c0-2-2.2-3-5-3s-5 1-5 3.2c0 4.6 10 2 10 6.3 0 2.2-2.2 3.2-5 3.2s-5-1.2-5-3.2"/>',job:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',check:'<path d="M20 6L9 17l-5-5"/>',pulse:'<path d="M3 12h4l2 6 4-14 2 8h6"/>',star:'<path d="M12 3l2.7 5.5 6 .9-4.3 4.2 1 6L12 17l-5.4 2.6 1-6L3.3 9.4l6-.9z"/>'};
  const kpi=(bg,col,ic,val,label,badge)=>`<div class="kpi"><div class="kpi-top"><span class="kpi-ic"><svg viewBox="0 0 24 24">${ICO[ic]}</svg></span>${badge||''}</div><b>${val}</b><div class="k">${label}</div></div>`;
  const trow=(bg,col,ic,label,n,page,nc)=>`<div class="trow" onclick="go('${page}')"><span class="tic" style="background:${bg}"><svg viewBox="0 0 24 24" stroke="${col}">${ICO[ic]}</svg></span><b>${label}</b><span class="tn"${nc?` style="color:${nc}"`:''}>${n}</span><span class="tar">›</span></div>`;
@@ -919,7 +931,7 @@ async function pDash(){loading('Dashboard');try{
  const recentP=`<div class="card"><div class="ch">Recent activity</div><div class="feed" style="padding:6px 20px">${recent.length?recent.map(e=>`<div class="fr"><span class="fd"></span><span class="ft">${esc(e.event_type||'event')}${e.page?' · <span class="mut">'+esc(e.page)+'</span>':''}</span><span class="fm">${ago(e.created_at)}</span></div>`).join(''):'<div class="empty">No recent events.</div>'}</div></div>`;
  const newestP=`<div class="card"><div class="ch">Newest applications<a class="lnk" onclick="go('apps')" style="margin-left:auto;font-size:14px">See all</a></div>
    <table><thead><tr><th>Business</th><th>Trade</th><th>Area</th><th>Submitted</th><th class="right">Action</th></tr></thead><tbody>
-   ${newestApps.length?newestApps.map(a=>{const nm=a.business_name||a.full_name||'—';const ini=(nm.split(/\s+/).map(w=>w[0]||'').join('').slice(0,2)||'?').toUpperCase();return `<tr><td><div style="display:flex;align-items:center;gap:10px"><div class="appavatar" style="width:38px;height:38px;border-radius:12px;font-size:13px;background:${appTint(a.trade)}">${ini}</div><div><b>${esc(nm)}</b><br><span class="mut" style="font-size:12px">${esc(a.full_name||'')}</span></div></div></td><td>${esc(a.trade||'—')}</td><td class="mut">${esc(a.location||'—')}</td><td class="mut">${ago(a.created_at)}</td><td class="right"><button class="btn" onclick="openApplication('${a.id}')">Review</button></td></tr>`;}).join(''):'<tr><td colspan=5 class="empty">No new applications.</td></tr>'}
+   ${newestApps.length?newestApps.map(a=>{const nm=a.business_name||a.full_name||'—';const ini=(nm.split(/\s+/).map(w=>w[0]||'').join('').slice(0,2)||'?').toUpperCase();return `<tr><td><div style="display:flex;align-items:center;gap:10px"><div class="appavatar" style="width:38px;height:38px;border-radius:12px;font-size:13px;background:${appTint(a.trade)}">${ini}</div><div><b>${esc(nm)}</b>${infoPill(a)}<br><span class="mut" style="font-size:12px">${esc(a.full_name||'')}</span></div></div></td><td>${esc(a.trade||'—')}</td><td class="mut">${esc(a.location||'—')}</td><td class="mut">${ago(a.created_at)}</td><td class="right"><button class="btn" onclick="openApplication('${a.id}')">Review</button></td></tr>`;}).join(''):'<tr><td colspan=5 class="empty">No new applications.</td></tr>'}
    </tbody></table></div>`;
  // Pair panels into a 2-col row when two are on; otherwise full width.
  const pair=(a,b)=>{const on=[a,b].filter(Boolean);return on.length===2?`<div class="d2">${a}${b}</div>`:on.join('');};
@@ -977,6 +989,10 @@ function trdRender(){
  const tb=$('trd_rows');if(tb)tb.innerHTML=rows.map(t=>`<tr><td><input type="checkbox" class="selbox" value="${t.id}" onclick="selRow(this)"></td><td><b class="lnk" onclick="openTradie('${t.id}')">${esc(t.name)}</b>${t.is_demo?' <span class="pill b" title="Demo: hidden from the public site">Demo</span>':''}</td><td>${esc(t.trade||'—')}<br><span class="mut" style="font-size:12px">${esc(t.suburb||'')} ${esc(t.postcode||'')}</span></td><td>${t.rating?'<b>'+t.rating+'</b> <span class="mut">('+(t.review_count||0)+')</span>':'<span class="mut">—</span>'}</td><td class="mono">${t.stat_jobs_complete??0}</td><td>${t.status==='approved'?'<span class="pill g">Live</span>':t.status==='hidden'?'<span class="pill r">Hidden</span>':'<span class="pill n">'+esc(cap(t.status||'—'))+'</span>'}</td><td class="right"><button class="btn w" onclick="previewDash('${t.id}')">Dashboard</button>${t.status==='approved'&&t.slug?` <button class="btn w" onclick="publicProfile('${esc(t.slug)}','${esc(t.status||'')}')">Public</button>`:''} ${t.status==='hidden'?`<button class="btn g" onclick="restoreListing('${t.id}','${esc(t.name)}')">Restore</button>`:t.status!=='approved'?`<button class="btn g" onclick="goLiveListing('${t.id}','${esc(t.name)}')">Go live</button>`:`<button class="btn r" onclick="hideListing('${t.id}','${esc(t.name)}')">Hide</button>`}</td></tr>`).join('')||'<tr><td colspan=7 class="empty">No tradies match these filters.</td></tr>';
  const c=$('trd_count');if(c)c.textContent=rows.length+' of '+TRD.length+' listings';}
 
+// Not decided yet: new applications, plus ones waiting on the applicant for more info.
+const PENDING_APP=['submitted','info_requested'];
+const isPendingApp=a=>PENDING_APP.includes(a.status);
+const infoPill=a=>a.status==='info_requested'?' <span class="pill a">Info needed</span>':'';
 let APPTAB='submitted';
 function appTab(t){APPTAB=t;pApps();}
 // A quick 0–100 confidence score from the checks we can see (mirrors the app's auto-score).
@@ -991,19 +1007,19 @@ function appTint(t){t=(t||'').toLowerCase();if(t.indexOf('elec')>=0)return 'var(
 function chkRow(ok,label,sub){return `<div class="checkrow"><span class="chk ${ok?'ok':'no'}">${ok?'✓':'✕'}</span><div><div class="cl">${esc(label)}</div><div class="cs">${esc(sub)}</div></div></div>`;}
 async function pApps(){loading('Applications');try{
  const {data,error}=await sb.from('applications').select('id,business_name,full_name,trade,location,service_radius,status,created_at,insured,licence,abn,public_liability_amount,police_check_held,wwcc_held,insurance_doc_url,rejection_reason').order('created_at',{ascending:false});if(error)throw error;
- const counts={submitted:0,rejected:0,approved:0};(data||[]).forEach(a=>{if(counts[a.status]!=null)counts[a.status]++;});
- const rows=(data||[]).filter(a=>APPTAB==='all'?true:a.status===APPTAB);
+ const counts={submitted:0,info_requested:0,rejected:0,approved:0};(data||[]).forEach(a=>{if(counts[a.status]!=null)counts[a.status]++;});
+ const rows=(data||[]).filter(a=>APPTAB==='all'?true:APPTAB==='submitted'?isPendingApp(a):a.status===APPTAB);
  const tab=(k,lbl,n)=>`<div class="${APPTAB===k?'on':''}" onclick="appTab('${k}')">${lbl}${n!=null?` <span class="mut" style="font-weight:700">${n}</span>`:''}</div>`;
  const abnOk=a=>!!(a.abn && a.abn!=='Not provided');
  const card=a=>{ const nm=(a.business_name||a.full_name||'—'); const ini=(nm.split(/\s+/).map(w=>w[0]||'').join('').slice(0,2)||'?').toUpperCase(); const sc=appScore(a); const ok=!!a.licence;
    const sub=[esc(a.full_name||''),esc(a.trade||''),esc(a.location||''),a.service_radius?esc(a.service_radius):''].filter(Boolean).join(' · ');
-   const actions=(a.status==='submitted'||a.status==='info_requested')
+   const actions=isPendingApp(a)
      ? `<button class="btn g" ${ok?'':'disabled title="needs a licence" style="opacity:.5"'} onclick="approveApp('${a.id}','${esc(nm)}')">Approve &amp; go live</button> <button class="btn r" onclick="rejectApp('${a.id}','${esc(nm)}')">Reject</button> <button class="btn w" onclick="requestInfo('${a.id}','${esc(nm)}')">Request info</button>`
      : a.status==='rejected' ? `<button class="btn w" onclick="reopenApp('${a.id}','${esc(nm)}')">Re-open</button> <button class="btn r" onclick="delApplication('${a.id}','${esc(nm)}',false)">Delete</button>` : `<span class="pill g">Approved &amp; live</span> <button class="btn r" onclick="delApplication('${a.id}','${esc(nm)}',true)">Delete</button>`;
    return `<div class="appcard">
      <div class="appcard-head">
        <div class="appavatar" style="background:${appTint(a.trade)}">${ini}</div>
-       <div class="appcard-title"><div class="an" style="cursor:pointer" onclick="openApplication('${a.id}')">${esc(nm)}</div><div class="asub">${sub}</div></div>
+       <div class="appcard-title"><div class="an" style="cursor:pointer" onclick="openApplication('${a.id}')">${esc(nm)}${infoPill(a)}</div><div class="asub">${sub}</div></div>
        <div class="appscore"><div class="sl">Auto-score · ${ago(a.created_at)}</div><div class="sn" style="color:${scoreColor(sc)}">${sc}</div></div>
      </div>
      <div class="checkgrid">
@@ -1014,8 +1030,8 @@ async function pApps(){loading('Applications');try{
      </div>
      <div class="appcard-foot"><div class="af-actions">${actions}</div><button class="btn w" onclick="openApplication('${a.id}')">Full application</button></div>
    </div>`; };
- $('main').innerHTML=`<h2>Applications</h2><div class="subt">${counts.submitted?counts.submitted+' waiting for review':'Nothing waiting for review'}</div>
-  <div class="tabs">${tab('submitted','Pending',counts.submitted)}${tab('rejected','Rejected',counts.rejected)}${tab('approved','Approved',counts.approved)}${tab('all','All')}</div>
+ $('main').innerHTML=`<h2>Applications</h2><div class="subt">${counts.submitted?counts.submitted+' waiting for review':'Nothing waiting for review'}${counts.info_requested?' · '+counts.info_requested+' waiting on the applicant':''}</div>
+  <div class="tabs">${tab('submitted','Pending',counts.submitted+counts.info_requested)}${tab('rejected','Rejected',counts.rejected)}${tab('approved','Approved',counts.approved)}${tab('all','All')}</div>
   <div class="appcards">${rows.map(card).join('')||`<div class="card"><div class="empty">No ${APPTAB==='submitted'?'pending':esc(APPTAB)} applications.</div></div>`}</div>`;
 }catch(e){$('main').innerHTML='<h2>Applications</h2>'+errBox(e);}}
 async function openApplication(id){navOn('apps');loading('Application');try{
@@ -1026,7 +1042,7 @@ async function openApplication(id){navOn('apps');loading('Application');try{
   <div class="phead"><div class="pt"><h2>${esc(nm)}</h2>
    ${a.status==='submitted'?'<span class="pill a">Pending</span>':a.status==='approved'?'<span class="pill g">Approved</span>':a.status==='rejected'?'<span class="pill r">Rejected</span>':a.status==='info_requested'?'<span class="pill a">Info needed</span>':'<span class="pill n">'+esc(cap(a.status||'—'))+'</span>'}
    ${a.licence?'<span class="pill b">Licence</span>':'<span class="pill r">No licence</span>'}</div>
-   <div class="pa">${(a.status==='submitted'||a.status==='info_requested')?`<button class="btn g" ${okApprove?'':'disabled title="needs a licence" style="opacity:.5"'} onclick="approveApp('${a.id}','${esc(nm)}')">Approve</button> <button class="btn w" onclick="requestInfo('${a.id}','${esc(nm)}')">Request info</button> <button class="btn r" onclick="rejectApp('${a.id}','${esc(nm)}')">Reject</button>`:a.status==='rejected'?`<button class="btn w" onclick="reopenApp('${a.id}','${esc(nm)}')">Re-open</button> <button class="btn r" onclick="delApplication('${a.id}','${esc(nm)}',false)">Delete</button>`:`<button class="btn r" onclick="delApplication('${a.id}','${esc(nm)}',true)">Delete application</button>`}</div>
+   <div class="pa">${isPendingApp(a)?`<button class="btn g" ${okApprove?'':'disabled title="needs a licence" style="opacity:.5"'} onclick="approveApp('${a.id}','${esc(nm)}')">Approve</button> <button class="btn w" onclick="requestInfo('${a.id}','${esc(nm)}')">Request info</button> <button class="btn r" onclick="rejectApp('${a.id}','${esc(nm)}')">Reject</button>`:a.status==='rejected'?`<button class="btn w" onclick="reopenApp('${a.id}','${esc(nm)}')">Re-open</button> <button class="btn r" onclick="delApplication('${a.id}','${esc(nm)}',false)">Delete</button>`:`<button class="btn r" onclick="delApplication('${a.id}','${esc(nm)}',true)">Delete application</button>`}</div>
   </div>
   <div class="subt">${esc(a.trade||'—')} · ${esc(a.location||'')} · applied ${fmtDate(a.created_at)}</div>
   ${a.status==='rejected'&&a.rejection_reason?`<div class="card" style="background:var(--redb);box-shadow:none"><div class="ch" style="color:var(--redt)">Rejection reason (shown to applicant)</div><div style="padding:2px 20px 18px;font-size:14.5px;line-height:1.5">${esc(a.rejection_reason)}</div></div>`:''}
