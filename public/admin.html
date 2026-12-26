@@ -3,10 +3,9 @@
 <meta name="robots" content="noindex, nofollow">
 <title>TrustTrade Admin</title>
 <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
 <style>
 @font-face{font-family:"Archivo";font-style:normal;font-weight:100 900;font-display:swap;src:url(/fonts/archivo.woff2) format("woff2")}
 @font-face{font-family:"Archivo";font-style:italic;font-weight:100 900;font-display:swap;src:url(/fonts/archivo-italic.woff2) format("woff2")}
@@ -464,7 +463,13 @@ const SB_KEY='sb_publishable_xXxZpIBsumD14mC4zn9qLQ_i4Su8yEN';
 const sb=supabase.createClient(SB_URL,SB_KEY);
 const $=id=>document.getElementById(id);
 let PAGE='dash',USER=null,ENROLL=null;
-const esc=s=>String(s==null?'':s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+/* esc: text and attribute values. Never put esc() output inside an inline on*="" handler: the HTML parser
+   turns &#39; back into ' before the handler is compiled. Use jsq() there (it supplies its own quotes). */
+const esc=s=>String(s==null?'':s).replace(/[&<>"'`]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','`':'&#96;'}[c]));
+/* jsq: a value as a JavaScript string literal for an inline handler, e.g. onclick="open(${jsq(id)})". */
+const jsq=v=>esc(JSON.stringify(String(v==null?'':v)));
+/* cssUrl: a photo address for style="background-image:url('…')". https only; quotes, brackets, backslashes and spaces are percent-encoded so it cannot leave the url(). */
+const cssUrl=u=>{u=String(u==null?'':u).trim();if(!/^https:\/\//i.test(u))return '';return esc(u.replace(/["'()\\\s<>`;{}]/g,c=>'%'+c.charCodeAt(0).toString(16).padStart(2,'0')));};
 const fmtDate=s=>s?new Date(s).toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'numeric'}):'—';
 const ago=s=>{if(!s)return '—';const m=Math.round((Date.now()-new Date(s))/60000);return m<1?'now':m<60?m+'m':m<1440?Math.round(m/60)+'h':Math.round(m/1440)+'d';};
 const show=id=>['g-pw','g-enroll','g-mfa'].forEach(g=>$(g).style.display=g===id?'flex':'none');
@@ -472,7 +477,7 @@ const show=id=>['g-pw','g-enroll','g-mfa'].forEach(g=>$(g).style.display=g===id?
 const cap=v=>{v=String(v==null?'':v).replace(/_/g,' ');return v.charAt(0).toUpperCase()+v.slice(1);};
 // Urgency tags use the app's colours: emergency red, 1-2 days amber, the rest grey.
 const urgCls=u=>/emerg|urgent/i.test(u||'')?'r':/1.?2|today|asap/i.test(u||'')?'a':'n';
-const backLink=(p,l)=>`<a class="back" onclick="go('${p}')"><span class="bk"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></span>${esc(l)}</a>`;
+const backLink=(p,l)=>`<a class="back" onclick="go(${jsq(p)})"><span class="bk"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></span>${esc(l)}</a>`;
 
 /* ===== AUTH + 2FA ===== */
 async function init(){const {data}=await sb.auth.getSession();if(data.session)route();}
@@ -507,13 +512,11 @@ async function startEnroll(){show('g-enroll');
  if(error){$('e-enroll').textContent=error.message;return;}
  ENROLL=data.id;
  const uri=data.totp.uri||('otpauth://totp/TrustTrade%20Admin?secret='+data.totp.secret+'&issuer=TrustTrade');
- $('qr').innerHTML='<canvas id="qrc"></canvas>';
- if(window.QRCode&&QRCode.toCanvas){
-   QRCode.toCanvas($('qrc'),uri,{width:190,margin:1,color:{dark:'#101010',light:'#ffffff'}},err=>{if(err)qrFallback(data.totp.qr_code);});
- } else { qrFallback(data.totp.qr_code); }
+ showQr($('qr'),data.totp.qr_code);
  $('secret').innerHTML='Can\'t scan? Add this key manually:<br><b>'+esc(data.totp.secret)+'</b>';
 }
-function qrFallback(qr){const el=$('qr');if(!qr){el.textContent='Scan failed. Use the manual key below.';return;}el.innerHTML=(qr.indexOf('data:')===0)?('<img src="'+qr+'">'):qr;}
+/* The QR picture comes from the sign-in service as an image address. Only an image address is shown, as an <img>, never as page markup. */
+function showQr(el,qr){if(!el)return;el.textContent='';if(typeof qr!=='string'||!/^data:image\/(svg\+xml|png)[;,]/i.test(qr)){el.textContent='No QR picture. Use the manual key.';return;}const im=document.createElement('img');im.alt='QR code';im.width=190;im.height=190;im.style.display='block';im.src=qr;el.appendChild(im);}
 async function doEnrollVerify(){$('e-enroll').textContent='';
  const code=$('enrollcode').value.trim();
  const {data:ch,error:ce}=await sb.auth.mfa.challenge({factorId:ENROLL});
@@ -577,8 +580,8 @@ function gsres(){
    sb.from('profiles').select('id,name,email').eq('role','customer').or(`name.ilike.${like},email.ilike.${like}`).limit(6),
    sb.from('enquiries').select('id,from_name,message').ilike('from_name',like).limit(5)]);
   const rows=[];
-  (tr.data||[]).forEach(t=>rows.push(gsrow(`closeM();openTradie('${t.id}')`,t.name||'Tradie','Tradie · '+(t.trade||''))));
-  (us.data||[]).forEach(u=>rows.push(gsrow(`closeM();openUser('${u.id}')`,u.name||u.email||'Customer','Customer')));
+  (tr.data||[]).forEach(t=>rows.push(gsrow(`closeM();openTradie(${jsq(t.id)})`,t.name||'Tradie','Tradie · '+(t.trade||''))));
+  (us.data||[]).forEach(u=>rows.push(gsrow(`closeM();openUser(${jsq(u.id)})`,u.name||u.email||'Customer','Customer')));
   (en.data||[]).forEach(e=>rows.push(gsrow(`closeM();go('enq')`,e.from_name||'Enquiry','Enquiry')));
   out.innerHTML=rows.length?rows.join(''):`<div class="empty" style="padding:18px">No matches for “${esc(q)}”.</div>`;
  },200);
@@ -640,7 +643,7 @@ const SECTIONS={
  control:[['money','Money'],['waitlist','Waitlist'],['notifs','Notifications'],['map','Map & areas'],['policies','Policies']]
 };
 const GROUP_OF={};Object.keys(SECTIONS).forEach(g=>SECTIONS[g].forEach(it=>GROUP_OF[it[0]]=g));
-function sectionTabs(p){const sn=$('subnav');if(!sn)return;const g=GROUP_OF[p];if(!g){sn.innerHTML='';return;}sn.innerHTML=`<div class="tabs">${SECTIONS[g].map(it=>`<div class="${it[0]===p?'on':''}" onclick="go('${it[0]}')">${esc(it[1])}</div>`).join('')}</div>`;}
+function sectionTabs(p){const sn=$('subnav');if(!sn)return;const g=GROUP_OF[p];if(!g){sn.innerHTML='';return;}sn.innerHTML=`<div class="tabs">${SECTIONS[g].map(it=>`<div class="${it[0]===p?'on':''}" onclick="go(${jsq(it[0])})">${esc(it[1])}</div>`).join('')}</div>`;}
 function navOn(p){const hi=GROUP_OF[p]||(SYS_SUBPAGES.includes(p)?'system':p);document.querySelectorAll('.nv').forEach(n=>n.classList.toggle('on',n.dataset.p===hi));sectionTabs(p);
  const sd=document.querySelector('.side'),on=sd&&sd.querySelector('.nv.on');if(on&&sd.scrollWidth>sd.clientWidth+4)sd.scrollLeft=Math.max(0,on.offsetLeft-(sd.clientWidth-on.offsetWidth)/2);}
 function go(p){PAGE=p;SEL.clear();if(window.HEALTH_TIMER){clearInterval(window.HEALTH_TIMER);window.HEALTH_TIMER=null;}navOn(p);
@@ -688,7 +691,7 @@ function stateOf(pc){pc=parseInt(String(pc||'').replace(/\D/g,''),10);if(!pc)ret
 function editCap(id,area,trade,cur,state){modal(`<h3>Cap · ${esc(area)} / ${esc(trade)}</h3><p style="color:var(--mut);font-size:12.5px;margin:4px 0 0">Max tradies allowed in ${esc(area)} for ${esc(trade)} before the area locks.</p>
  <label style="display:block;font-size:11px;font-weight:750;color:var(--mut);text-transform:uppercase;letter-spacing:.03em;margin:12px 0 5px">Max tradies</label><input id="capv" type="number" min="0" value="${cur}">
  <label style="display:block;font-size:11px;font-weight:750;color:var(--mut);text-transform:uppercase;letter-spacing:.03em;margin:12px 0 5px">State <span style="text-transform:none;font-weight:500">(for filtering as you scale)</span></label><select id="capst"><option value="">—</option>${AU_STATES.map(s=>`<option value="${s}" ${state===s?'selected':''}>${s}</option>`).join('')}</select>
- <div class="mf"><button class="btn w" onclick="closeM()">Cancel</button><button class="btn g" onclick="saveCap('${id}','${esc(area)}','${esc(trade)}')">Save cap</button></div>`);setTimeout(()=>{const e=$('capv');if(e){e.focus();e.select();}},60);}
+ <div class="mf"><button class="btn w" onclick="closeM()">Cancel</button><button class="btn g" onclick="saveCap(${jsq(id)},${jsq(area)},${jsq(trade)})">Save cap</button></div>`);setTimeout(()=>{const e=$('capv');if(e){e.focus();e.select();}},60);}
 async function saveCap(id,area,trade){const v=parseInt(val('capv'),10);if(isNaN(v)||v<0){toast('Enter a number');return;}const st=val('capst')||null;
  let error;
  if(id){({error}=await sb.from('area_caps').update({max_tradies:v,state:st}).eq('id',id));}
@@ -798,7 +801,7 @@ function smoothD(pts){
 function renderPerf(){
  const wrap=$('perfWrap');if(!wrap||!PERF.data)return;
  const {days,series,prev}=PERF.data,n=days.length;
- const cards=PERF_METRICS.map(m=>{const tot=series[m.k].reduce((a,b)=>a+b,0);let dl='';if(prev){const pt=prev[m.k].reduce((a,b)=>a+b,0);const d=pt?Math.round((tot-pt)/pt*100):(tot>0?100:0);dl=`<span class="perf-d ${d>0?'up':d<0?'down':'flat'}">${d>0?'↑':d<0?'↓':''}${Math.abs(d)}%</span>`;}return `<button class="perf-card${PERF.on[m.k]?' on':''}" style="--c:${m.color}" onclick="togglePerf('${m.k}')"><span class="perf-k">${PERF.on[m.k]?'<span class="perf-sw2"></span>':''}${m.label}</span><span class="perf-v">${tot.toLocaleString()}${dl}</span></button>`;}).join('');
+ const cards=PERF_METRICS.map(m=>{const tot=series[m.k].reduce((a,b)=>a+b,0);let dl='';if(prev){const pt=prev[m.k].reduce((a,b)=>a+b,0);const d=pt?Math.round((tot-pt)/pt*100):(tot>0?100:0);dl=`<span class="perf-d ${d>0?'up':d<0?'down':'flat'}">${d>0?'↑':d<0?'↓':''}${Math.abs(d)}%</span>`;}return `<button class="perf-card${PERF.on[m.k]?' on':''}" style="--c:${m.color}" onclick="togglePerf(${jsq(m.k)})"><span class="perf-k">${PERF.on[m.k]?'<span class="perf-sw2"></span>':''}${m.label}</span><span class="perf-v">${tot.toLocaleString()}${dl}</span></button>`;}).join('');
  const W=1000,H=300,padL=8,padR=8,padT=14,padB=26,plotW=W-padL-padR,plotH=H-padT-padB;
  const X=i=>padL+(n<=1?0:i/(n-1)*plotW);
  const active=PERF_METRICS.filter(m=>PERF.on[m.k]);
@@ -879,7 +882,7 @@ async function pDash(){loading('Dashboard');try{
  const newestApps=(app.data||[]).filter(isPendingApp).sort((x,y)=>(y.created_at||'').localeCompare(x.created_at||'')).slice(0,5);
  const ICO={wrench:'<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4l-6 6 2 2 6-6a4 4 0 0 0 5.4-5.4l-2.3 2.3-1.7-.3-.3-1.7 2.3-2.3z"/>',users:'<circle cx="9" cy="8" r="3.2"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0M16 6a3 3 0 0 1 0 6M20.5 20a5 5 0 0 0-4-4.9"/>',mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 7l8.5 6 8.5-6"/>',file:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',pause:'<rect x="7" y="5" width="3.5" height="14" rx="1"/><rect x="13.5" y="5" width="3.5" height="14" rx="1"/>',flag:'<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',users2:'<circle cx="9" cy="8" r="3.2"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0"/>',dollar:'<path d="M12 2v20"/><path d="M17 6.5c0-2-2.2-3-5-3s-5 1-5 3.2c0 4.6 10 2 10 6.3 0 2.2-2.2 3.2-5 3.2s-5-1.2-5-3.2"/>',job:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',check:'<path d="M20 6L9 17l-5-5"/>',pulse:'<path d="M3 12h4l2 6 4-14 2 8h6"/>',star:'<path d="M12 3l2.7 5.5 6 .9-4.3 4.2 1 6L12 17l-5.4 2.6 1-6L3.3 9.4l6-.9z"/>'};
  const kpi=(bg,col,ic,val,label,badge)=>`<div class="kpi"><div class="kpi-top"><span class="kpi-ic"><svg viewBox="0 0 24 24">${ICO[ic]}</svg></span>${badge||''}</div><b>${val}</b><div class="k">${label}</div></div>`;
- const trow=(bg,col,ic,label,n,page,nc)=>`<div class="trow" onclick="go('${page}')"><span class="tic" style="background:${bg}"><svg viewBox="0 0 24 24" stroke="${col}">${ICO[ic]}</svg></span><b>${label}</b><span class="tn"${nc?` style="color:${nc}"`:''}>${n}</span><span class="tar">›</span></div>`;
+ const trow=(bg,col,ic,label,n,page,nc)=>`<div class="trow" onclick="go(${jsq(page)})"><span class="tic" style="background:${bg}"><svg viewBox="0 0 24 24" stroke="${col}">${ICO[ic]}</svg></span><b>${label}</b><span class="tn"${nc?` style="color:${nc}"`:''}>${n}</span><span class="tar">›</span></div>`;
  // Metric registry — every card the user can switch on via Customise. Rendered in
  // this order, filtered by dashOn(). Keys must match DASH_KEYS below.
  const METRICS={
@@ -907,7 +910,7 @@ async function pDash(){loading('Dashboard');try{
  const byL={};realEnq.forEach(e=>{if(!e.listing_id)return;const b=byL[e.listing_id]||(byL[e.listing_id]={n:0,rep:0,sum:0,ov:0});b.n++;if(e.first_response_at){b.rep++;b.sum+=(new Date(e.first_response_at)-new Date(e.created_at))/36e5;}if(enqSla(e).k==='overdue')b.ov++;});
  const board=Object.entries(byL).map(([id,b])=>({name:nameOf[id]||'—',n:b.n,hit:Math.round(b.rep/b.n*100),avg:b.rep?b.sum/b.rep:null,ov:b.ov})).sort((a,b)=>(b.hit-a.hit)||((a.avg==null?1e9:a.avg)-(b.avg==null?1e9:b.avg))).slice(0,8);
  const urgent=pending+overdueEnq+openRep;
- const needItem=(col,bg,ic,label,n,page,red)=>n>0?`<div class="trow" onclick="go('${page}')"><span class="tic" style="background:${bg}"><svg viewBox="0 0 24 24" stroke="${col}">${ICO[ic]}</svg></span><b>${label}</b><span class="tn" style="color:${red?'var(--red)':'var(--ink)'}">${n}</span><span class="tar">›</span></div>`:'';
+ const needItem=(col,bg,ic,label,n,page,red)=>n>0?`<div class="trow" onclick="go(${jsq(page)})"><span class="tic" style="background:${bg}"><svg viewBox="0 0 24 24" stroke="${col}">${ICO[ic]}</svg></span><b>${label}</b><span class="tn" style="color:${red?'var(--red)':'var(--ink)'}">${n}</span><span class="tar">›</span></div>`:'';
  const needs=[
    needItem('var(--red)','var(--redb)','file','Applications waiting',pending,'apps',true),
    needItem('var(--red)','var(--redb)','mail','Enquiries overdue',overdueEnq,'enq',true),
@@ -931,7 +934,7 @@ async function pDash(){loading('Dashboard');try{
  const recentP=`<div class="card"><div class="ch">Recent activity</div><div class="feed" style="padding:6px 20px">${recent.length?recent.map(e=>`<div class="fr"><span class="fd"></span><span class="ft">${esc(e.event_type||'event')}${e.page?' · <span class="mut">'+esc(e.page)+'</span>':''}</span><span class="fm">${ago(e.created_at)}</span></div>`).join(''):'<div class="empty">No recent events.</div>'}</div></div>`;
  const newestP=`<div class="card"><div class="ch">Newest applications<a class="lnk" onclick="go('apps')" style="margin-left:auto;font-size:14px">See all</a></div>
    <table><thead><tr><th>Business</th><th>Trade</th><th>Area</th><th>Submitted</th><th class="right">Action</th></tr></thead><tbody>
-   ${newestApps.length?newestApps.map(a=>{const nm=a.business_name||a.full_name||'—';const ini=(nm.split(/\s+/).map(w=>w[0]||'').join('').slice(0,2)||'?').toUpperCase();return `<tr><td><div style="display:flex;align-items:center;gap:10px"><div class="appavatar" style="width:38px;height:38px;border-radius:12px;font-size:13px;background:${appTint(a.trade)}">${ini}</div><div><b>${esc(nm)}</b>${infoPill(a)}<br><span class="mut" style="font-size:12px">${esc(a.full_name||'')}</span></div></div></td><td>${esc(a.trade||'—')}</td><td class="mut">${esc(a.location||'—')}</td><td class="mut">${ago(a.created_at)}</td><td class="right"><button class="btn" onclick="openApplication('${a.id}')">Review</button></td></tr>`;}).join(''):'<tr><td colspan=5 class="empty">No new applications.</td></tr>'}
+   ${newestApps.length?newestApps.map(a=>{const nm=a.business_name||a.full_name||'—';const ini=(nm.split(/\s+/).map(w=>w[0]||'').join('').slice(0,2)||'?').toUpperCase();return `<tr><td><div style="display:flex;align-items:center;gap:10px"><div class="appavatar" style="width:38px;height:38px;border-radius:12px;font-size:13px;background:${appTint(a.trade)}">${ini}</div><div><b>${esc(nm)}</b>${infoPill(a)}<br><span class="mut" style="font-size:12px">${esc(a.full_name||'')}</span></div></div></td><td>${esc(a.trade||'—')}</td><td class="mut">${esc(a.location||'—')}</td><td class="mut">${ago(a.created_at)}</td><td class="right"><button class="btn" onclick="openApplication(${jsq(a.id)})">Review</button></td></tr>`;}).join(''):'<tr><td colspan=5 class="empty">No new applications.</td></tr>'}
    </tbody></table></div>`;
  // Pair panels into a 2-col row when two are on; otherwise full width.
  const pair=(a,b)=>{const on=[a,b].filter(Boolean);return on.length===2?`<div class="d2">${a}${b}</div>`:on.join('');};
@@ -986,7 +989,7 @@ function trdRender(){
    if(TRDF.rating&&!(+t.rating>=TRDF.rating))return false;
    if(q){const hay=((t.name||'')+' '+(t.trade||'')+' '+(t.suburb||'')+' '+(t.postcode||'')).toLowerCase();if(!hay.includes(q))return false;}
    return true;});
- const tb=$('trd_rows');if(tb)tb.innerHTML=rows.map(t=>`<tr><td><input type="checkbox" class="selbox" value="${t.id}" onclick="selRow(this)"></td><td><b class="lnk" onclick="openTradie('${t.id}')">${esc(t.name)}</b>${t.is_demo?' <span class="pill b" title="Demo: hidden from the public site">Demo</span>':''}</td><td>${esc(t.trade||'—')}<br><span class="mut" style="font-size:12px">${esc(t.suburb||'')} ${esc(t.postcode||'')}</span></td><td>${t.rating?'<b>'+t.rating+'</b> <span class="mut">('+(t.review_count||0)+')</span>':'<span class="mut">—</span>'}</td><td class="mono">${t.stat_jobs_complete??0}</td><td>${t.status==='approved'?'<span class="pill g">Live</span>':t.status==='hidden'?'<span class="pill r">Hidden</span>':'<span class="pill n">'+esc(cap(t.status||'—'))+'</span>'}</td><td class="right"><button class="btn w" onclick="previewDash('${t.id}')">Dashboard</button>${t.status==='approved'&&t.slug?` <button class="btn w" onclick="publicProfile('${esc(t.slug)}','${esc(t.status||'')}')">Public</button>`:''} ${t.status==='hidden'?`<button class="btn g" onclick="restoreListing('${t.id}','${esc(t.name)}')">Restore</button>`:t.status!=='approved'?`<button class="btn g" onclick="goLiveListing('${t.id}','${esc(t.name)}')">Go live</button>`:`<button class="btn r" onclick="hideListing('${t.id}','${esc(t.name)}')">Hide</button>`}</td></tr>`).join('')||'<tr><td colspan=7 class="empty">No tradies match these filters.</td></tr>';
+ const tb=$('trd_rows');if(tb)tb.innerHTML=rows.map(t=>`<tr><td><input type="checkbox" class="selbox" value="${t.id}" onclick="selRow(this)"></td><td><b class="lnk" onclick="openTradie(${jsq(t.id)})">${esc(t.name)}</b>${t.is_demo?' <span class="pill b" title="Demo: hidden from the public site">Demo</span>':''}</td><td>${esc(t.trade||'—')}<br><span class="mut" style="font-size:12px">${esc(t.suburb||'')} ${esc(t.postcode||'')}</span></td><td>${t.rating?'<b>'+t.rating+'</b> <span class="mut">('+(t.review_count||0)+')</span>':'<span class="mut">—</span>'}</td><td class="mono">${t.stat_jobs_complete??0}</td><td>${t.status==='approved'?'<span class="pill g">Live</span>':t.status==='hidden'?'<span class="pill r">Hidden</span>':'<span class="pill n">'+esc(cap(t.status||'—'))+'</span>'}</td><td class="right"><button class="btn w" onclick="previewDash(${jsq(t.id)})">Dashboard</button>${t.status==='approved'&&t.slug?` <button class="btn w" onclick="publicProfile(${jsq(t.slug)},${jsq(t.status||'')})">Public</button>`:''} ${t.status==='hidden'?`<button class="btn g" onclick="restoreListing(${jsq(t.id)},${jsq(t.name)})">Restore</button>`:t.status!=='approved'?`<button class="btn g" onclick="goLiveListing(${jsq(t.id)},${jsq(t.name)})">Go live</button>`:`<button class="btn r" onclick="hideListing(${jsq(t.id)},${jsq(t.name)})">Hide</button>`}</td></tr>`).join('')||'<tr><td colspan=7 class="empty">No tradies match these filters.</td></tr>';
  const c=$('trd_count');if(c)c.textContent=rows.length+' of '+TRD.length+' listings';}
 
 // Not decided yet: new applications, plus ones waiting on the applicant for more info.
@@ -1009,17 +1012,17 @@ async function pApps(){loading('Applications');try{
  const {data,error}=await sb.from('applications').select('id,business_name,full_name,trade,location,service_radius,status,created_at,insured,licence,abn,public_liability_amount,police_check_held,wwcc_held,insurance_doc_url,rejection_reason').order('created_at',{ascending:false});if(error)throw error;
  const counts={submitted:0,info_requested:0,rejected:0,approved:0};(data||[]).forEach(a=>{if(counts[a.status]!=null)counts[a.status]++;});
  const rows=(data||[]).filter(a=>APPTAB==='all'?true:APPTAB==='submitted'?isPendingApp(a):a.status===APPTAB);
- const tab=(k,lbl,n)=>`<div class="${APPTAB===k?'on':''}" onclick="appTab('${k}')">${lbl}${n!=null?` <span class="mut" style="font-weight:700">${n}</span>`:''}</div>`;
+ const tab=(k,lbl,n)=>`<div class="${APPTAB===k?'on':''}" onclick="appTab(${jsq(k)})">${lbl}${n!=null?` <span class="mut" style="font-weight:700">${n}</span>`:''}</div>`;
  const abnOk=a=>!!(a.abn && a.abn!=='Not provided');
  const card=a=>{ const nm=(a.business_name||a.full_name||'—'); const ini=(nm.split(/\s+/).map(w=>w[0]||'').join('').slice(0,2)||'?').toUpperCase(); const sc=appScore(a); const ok=!!a.licence;
    const sub=[esc(a.full_name||''),esc(a.trade||''),esc(a.location||''),a.service_radius?esc(a.service_radius):''].filter(Boolean).join(' · ');
    const actions=isPendingApp(a)
-     ? `<button class="btn g" ${ok?'':'disabled title="needs a licence" style="opacity:.5"'} onclick="approveApp('${a.id}','${esc(nm)}')">Approve &amp; go live</button> <button class="btn r" onclick="rejectApp('${a.id}','${esc(nm)}')">Reject</button> <button class="btn w" onclick="requestInfo('${a.id}','${esc(nm)}')">Request info</button>`
-     : a.status==='rejected' ? `<button class="btn w" onclick="reopenApp('${a.id}','${esc(nm)}')">Re-open</button> <button class="btn r" onclick="delApplication('${a.id}','${esc(nm)}',false)">Delete</button>` : `<span class="pill g">Approved &amp; live</span> <button class="btn r" onclick="delApplication('${a.id}','${esc(nm)}',true)">Delete</button>`;
+     ? `<button class="btn g" ${ok?'':'disabled title="needs a licence" style="opacity:.5"'} onclick="approveApp(${jsq(a.id)},${jsq(nm)})">Approve &amp; go live</button> <button class="btn r" onclick="rejectApp(${jsq(a.id)},${jsq(nm)})">Reject</button> <button class="btn w" onclick="requestInfo(${jsq(a.id)},${jsq(nm)})">Request info</button>`
+     : a.status==='rejected' ? `<button class="btn w" onclick="reopenApp(${jsq(a.id)},${jsq(nm)})">Re-open</button> <button class="btn r" onclick="delApplication(${jsq(a.id)},${jsq(nm)},false)">Delete</button>` : `<span class="pill g">Approved &amp; live</span> <button class="btn r" onclick="delApplication(${jsq(a.id)},${jsq(nm)},true)">Delete</button>`;
    return `<div class="appcard">
      <div class="appcard-head">
        <div class="appavatar" style="background:${appTint(a.trade)}">${ini}</div>
-       <div class="appcard-title"><div class="an" style="cursor:pointer" onclick="openApplication('${a.id}')">${esc(nm)}${infoPill(a)}</div><div class="asub">${sub}</div></div>
+       <div class="appcard-title"><div class="an" style="cursor:pointer" onclick="openApplication(${jsq(a.id)})">${esc(nm)}${infoPill(a)}</div><div class="asub">${sub}</div></div>
        <div class="appscore"><div class="sl">Auto-score · ${ago(a.created_at)}</div><div class="sn" style="color:${scoreColor(sc)}">${sc}</div></div>
      </div>
      <div class="checkgrid">
@@ -1028,7 +1031,7 @@ async function pApps(){loading('Applications');try{
        
        ${chkRow(!!a.police_check_held,'Police check', a.police_check_held?'Held · verified':'Not supplied')}
      </div>
-     <div class="appcard-foot"><div class="af-actions">${actions}</div><button class="btn w" onclick="openApplication('${a.id}')">Full application</button></div>
+     <div class="appcard-foot"><div class="af-actions">${actions}</div><button class="btn w" onclick="openApplication(${jsq(a.id)})">Full application</button></div>
    </div>`; };
  $('main').innerHTML=`<h2>Applications</h2><div class="subt">${counts.submitted?counts.submitted+' waiting for review':'Nothing waiting for review'}${counts.info_requested?' · '+counts.info_requested+' waiting on the applicant':''}</div>
   <div class="tabs">${tab('submitted','Pending',counts.submitted+counts.info_requested)}${tab('rejected','Rejected',counts.rejected)}${tab('approved','Approved',counts.approved)}${tab('all','All')}</div>
@@ -1042,7 +1045,7 @@ async function openApplication(id){navOn('apps');loading('Application');try{
   <div class="phead"><div class="pt"><h2>${esc(nm)}</h2>
    ${a.status==='submitted'?'<span class="pill a">Pending</span>':a.status==='approved'?'<span class="pill g">Approved</span>':a.status==='rejected'?'<span class="pill r">Rejected</span>':a.status==='info_requested'?'<span class="pill a">Info needed</span>':'<span class="pill n">'+esc(cap(a.status||'—'))+'</span>'}
    ${a.licence?'<span class="pill b">Licence</span>':'<span class="pill r">No licence</span>'}</div>
-   <div class="pa">${isPendingApp(a)?`<button class="btn g" ${okApprove?'':'disabled title="needs a licence" style="opacity:.5"'} onclick="approveApp('${a.id}','${esc(nm)}')">Approve</button> <button class="btn w" onclick="requestInfo('${a.id}','${esc(nm)}')">Request info</button> <button class="btn r" onclick="rejectApp('${a.id}','${esc(nm)}')">Reject</button>`:a.status==='rejected'?`<button class="btn w" onclick="reopenApp('${a.id}','${esc(nm)}')">Re-open</button> <button class="btn r" onclick="delApplication('${a.id}','${esc(nm)}',false)">Delete</button>`:`<button class="btn r" onclick="delApplication('${a.id}','${esc(nm)}',true)">Delete application</button>`}</div>
+   <div class="pa">${isPendingApp(a)?`<button class="btn g" ${okApprove?'':'disabled title="needs a licence" style="opacity:.5"'} onclick="approveApp(${jsq(a.id)},${jsq(nm)})">Approve</button> <button class="btn w" onclick="requestInfo(${jsq(a.id)},${jsq(nm)})">Request info</button> <button class="btn r" onclick="rejectApp(${jsq(a.id)},${jsq(nm)})">Reject</button>`:a.status==='rejected'?`<button class="btn w" onclick="reopenApp(${jsq(a.id)},${jsq(nm)})">Re-open</button> <button class="btn r" onclick="delApplication(${jsq(a.id)},${jsq(nm)},false)">Delete</button>`:`<button class="btn r" onclick="delApplication(${jsq(a.id)},${jsq(nm)},true)">Delete application</button>`}</div>
   </div>
   <div class="subt">${esc(a.trade||'—')} · ${esc(a.location||'')} · applied ${fmtDate(a.created_at)}</div>
   ${a.status==='rejected'&&a.rejection_reason?`<div class="card" style="background:var(--redb);box-shadow:none"><div class="ch" style="color:var(--redt)">Rejection reason (shown to applicant)</div><div style="padding:2px 20px 18px;font-size:14.5px;line-height:1.5">${esc(a.rejection_reason)}</div></div>`:''}
@@ -1050,7 +1053,7 @@ async function openApplication(id){navOn('apps');loading('Application');try{
   <div class="card"><div class="ch">Applicant</div><div style="padding:6px 20px">${kv('Full name',a.full_name)}${kv('Email',a.email)}${kv('Phone',a.phone)}${kv('Languages',a.languages_spoken)}${kv('Photo ID',a.id_type)}${kv('Heard about us',a.heard_about)}</div></div>
   <div class="card"><div class="ch">Business</div><div style="padding:6px 20px">${kv('Business name',a.business_name)}${kv('ABN',a.abn)}${kv('Address',a.business_address)}${kv('Location',a.location)}${kv('Works from',a.premises_type)}${kv('Years experience',a.years_experience)}${kv('Years in business',a.years_in_business)}${kv('Team size',a.team_size)}${kv('Service radius',a.service_radius)}${kv('Business hours',bh)}${kv('Standard call-out',a.labour_rate!=null?('$'+a.labour_rate+(a.show_call_out===false?' · chat-only (hidden)':' · shown on profile')):null)}${kv('Emergency call-out',a.emergency_callout_fee!=null?('$'+a.emergency_callout_fee):null)}</div></div>
   <div class="card"><div class="ch">Licence</div><div style="padding:6px 20px">${kv('Licensing body',a.licensing_body)}${kv('Licence number',a.licence_number)}${kv('Licence class',a.licence)}${kv('Additional certs',a.additional_certifications)}</div></div>
-  ${(a.insurance_type||a.public_liability_amount||a.insurance_expiry||a.insurance_doc_url)?`<div class="card"><div class="ch">Insurance<span class="pill n">From an older application</span></div><div style="padding:6px 20px">${kv('Insurer',a.insurance_type)}${kv('Public liability',a.public_liability_amount)}${kv('Insurance expiry',a.insurance_expiry)}${a.insurance_doc_url?`<div class="kv"><span>Certificate of currency</span><span><button class="btn w" onclick="viewApplyDoc('${esc(a.insurance_doc_url)}')">View certificate</button></span></div>`:''}</div></div>`:''}
+  ${(a.insurance_type||a.public_liability_amount||a.insurance_expiry||a.insurance_doc_url)?`<div class="card"><div class="ch">Insurance<span class="pill n">From an older application</span></div><div style="padding:6px 20px">${kv('Insurer',a.insurance_type)}${kv('Public liability',a.public_liability_amount)}${kv('Insurance expiry',a.insurance_expiry)}${a.insurance_doc_url?`<div class="kv"><span>Certificate of currency</span><span><button class="btn w" onclick="viewApplyDoc(${jsq(a.insurance_doc_url)})">View certificate</button></span></div>`:''}</div></div>`:''}
   <div class="card"><div class="ch">Background checks</div><div style="padding:6px 20px">${kv('WWCC held',a.wwcc_held?'Yes':'No')}${kv('WWCC number',a.wwcc_number)}${kv('Police check',a.police_check_held?'Yes':'No')}</div></div>
   ${svc.length?`<div class="card"><div class="ch">Services they take on</div><div style="padding:14px 20px;display:flex;flex-wrap:wrap;gap:7px">${svc.map(s=>`<span class="pill n">${esc(s)}</span>`).join('')}</div></div>`:''}
   ${(a.cover_photo_url||a.profile_photo_url||(Array.isArray(a.work_photo_urls)&&a.work_photo_urls.length))?`<div class="card"><div class="ch">Photos</div><div style="padding:14px 20px">
@@ -1083,7 +1086,7 @@ function enqSlaPill(e){const s=enqSla(e);const hr=n=>n<1?Math.max(1,Math.round(n
  if(s.k==='overdue')return `<span class="pill r">Overdue ${hr(s.h)}</span>`;
  return `<span class="pill a">Awaiting ${hr(s.h)}</span>`;}
 function enqShell(){
- const rb=(k,l)=>`<button class="${ENQF.range===k?'on':''}" onclick="enqRange('${k}')">${l}</button>`;
+ const rb=(k,l)=>`<button class="${ENQF.range===k?'on':''}" onclick="enqRange(${jsq(k)})">${l}</button>`;
  const ov=ENQ.filter(e=>enqSla(e).k==='overdue').length;
  $('main').innerHTML=`<h2>Enquiries</h2><div class="subt">Response tracking · flags any enquiry a tradie hasn't answered inside its SLA (4h urgent · 24h standard)</div>
   <div class="fbar">
@@ -1101,7 +1104,7 @@ function enqRender(){
  if(ENQF.range==='today')lo=new Date().setHours(0,0,0,0);else if(ENQF.range==='7d')lo=now-7*864e5;else if(ENQF.range==='30d')lo=now-30*864e5;else if(ENQF.range==='365d')lo=now-365*864e5;
  const fromT=ENQF.from?new Date(ENQF.from+'T00:00:00').getTime():null,toT=ENQF.to?new Date(ENQF.to+'T23:59:59').getTime():null;
  const rows=ENQ.filter(e=>{const t=new Date(e.created_at).getTime();if(lo&&t<lo)return false;if(fromT&&t<fromT)return false;if(toT&&t>toT)return false;if(ENQF.overdue&&enqSla(e).k!=='overdue')return false;if(q){const hay=((e.from_name||'')+' '+(e.from_town||'')+' '+(e.message||'')).toLowerCase();if(!hay.includes(q))return false;}return true;});
- const tb=$('enq_rows');if(tb)tb.innerHTML=rows.map(e=>`<tr onclick="openEnq('${e.id}')" style="cursor:pointer"><td><b>${esc(e.from_name||'—')}</b></td><td>${esc(e.from_town||'—')}</td><td>${e.urgency?'<span class="pill '+urgCls(e.urgency)+'">'+esc(e.urgency)+'</span>':'—'}</td><td>${enqSlaPill(e)}</td><td class="mut" style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(e.message||'')}</td><td class="mut" style="white-space:nowrap">${ago(e.created_at)} <button class="btn r" style="height:24px;padding:0 9px;font-size:11px;margin-left:6px" onclick="event.stopPropagation();delEnq('${e.id}','${esc(e.from_name||'this enquiry')}')">Delete</button></td></tr>`).join('')||'<tr><td colspan=6 class="empty">No enquiries match these filters.</td></tr>';
+ const tb=$('enq_rows');if(tb)tb.innerHTML=rows.map(e=>`<tr onclick="openEnq(${jsq(e.id)})" style="cursor:pointer"><td><b>${esc(e.from_name||'—')}</b></td><td>${esc(e.from_town||'—')}</td><td>${e.urgency?'<span class="pill '+urgCls(e.urgency)+'">'+esc(e.urgency)+'</span>':'—'}</td><td>${enqSlaPill(e)}</td><td class="mut" style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(e.message||'')}</td><td class="mut" style="white-space:nowrap">${ago(e.created_at)} <button class="btn r" style="height:24px;padding:0 9px;font-size:11px;margin-left:6px" onclick="event.stopPropagation();delEnq(${jsq(e.id)},${jsq(e.from_name||'this enquiry')})">Delete</button></td></tr>`).join('')||'<tr><td colspan=6 class="empty">No enquiries match these filters.</td></tr>';
  const c=$('enq_count');if(c)c.textContent=rows.length+' of '+ENQ.length+' enquiries';}
 
 async function delEnq(id,name){ask('Delete enquiry from '+(name||'this customer')+'?','This permanently removes the enquiry and its messages. Audited.','Reason (optional)',async r=>{const {error}=await sb.from('enquiries').delete().eq('id',id);if(error){toast(error.message||'Delete failed');return;}await audit('enquiry_deleted','enquiry',id,r||'deleted from admin');closeM();toast('Enquiry deleted');go('enq');},true);}
@@ -1110,7 +1113,7 @@ async function openEnq(id){navOn('enq');loading('Enquiry');try{
  let tradie=null;if(e.listing_id){const r=await sb.from('listings').select('name,trade').eq('id',e.listing_id).maybeSingle();tradie=r.data;}
  const pill=e.urgency?`<span class="pill ${urgCls(e.urgency)}">${esc(e.urgency)}</span>`:'—';
  $('main').innerHTML=`${backLink('enq','Enquiries')}<div style="display:flex;align-items:flex-start;gap:8px"><div><h2>${esc(e.from_name||'Enquiry')}</h2><div class="subt">Enquiry · ${esc(e.from_town||'—')} · ${ago(e.created_at)}</div></div>
-   <span style="margin-left:auto"></span><button class="btn r" onclick="delEnq('${e.id}','${esc(e.from_name||'this enquiry')}')">Delete</button></div>
+   <span style="margin-left:auto"></span><button class="btn r" onclick="delEnq(${jsq(e.id)},${jsq(e.from_name||'this enquiry')})">Delete</button></div>
   <div class="mgrid"><div class="mcard"><div class="l">Urgency</div><div class="v" style="font-size:18px">${pill}</div></div>
    <div class="mcard"><div class="l">Response</div><div class="v" style="font-size:15px">${enqSlaPill(e)}${e.first_response_at?'<div class="mut" style="font-size:11.5px;margin-top:4px">Replied '+fmtDate(e.first_response_at)+'</div>':'<div class="mut" style="font-size:11.5px;margin-top:4px">No reply yet</div>'}</div></div>
    <div class="mcard"><div class="l">Routed to</div><div class="v" style="font-size:18px">${tradie?esc(tradie.name):'—'}</div></div></div>
@@ -1136,7 +1139,7 @@ async function openJob(id){navOn('jobs');loading('Job');try{
   <div class="card"><div class="ch">Details</div><table><tbody>
    <tr><td class="mut">Job</td><td><b>${esc(b.job_title||'—')}</b></td></tr>
    ${tradie?`<tr><td class="mut">Tradie</td><td>${esc(tradie.name)} · ${esc(tradie.trade||'')}${tradie.suburb?' · '+esc(tradie.suburb):''}</td></tr>`:''}
-   ${cust?`<tr><td class="mut">Customer</td><td><b class="lnk" onclick="openUser('${cust.id}')">${esc(cust.name||'—')}</b>${cust.email?' · '+esc(cust.email):''}</td></tr>`:''}
+   ${cust?`<tr><td class="mut">Customer</td><td><b class="lnk" onclick="openUser(${jsq(cust.id)})">${esc(cust.name||'—')}</b>${cust.email?' · '+esc(cust.email):''}</td></tr>`:''}
    ${b.slot_start?`<tr><td class="mut">Scheduled</td><td>${fmtDate(b.slot_start)}</td></tr>`:''}
    <tr><td class="mut">Created</td><td>${fmtDate(b.created_at)}</td></tr></tbody></table></div>`;
 }catch(err){$('main').innerHTML='<h2>Job</h2>'+errBox(err);}}
@@ -1153,12 +1156,12 @@ async function openReport(id){navOn('reports');loading('Report');try{
    <div class="mcard"><div class="l">Reason</div><div class="v" style="font-size:15px">${esc(r.reason||'—')}</div></div></div>
   <div class="d2">
    <div class="card"><div class="ch">Reporter</div><div style="padding:12px 20px">${reporter?`<b>${esc(reporter.name||'—')}</b><br><span class="mut">${esc(reporter.email||'')} · ${esc(reporter.role||'')}</span>`:'<span class="mut">Not linked to a profile</span>'}</div></div>
-   <div class="card"><div class="ch">Reported party</div><div style="padding:12px 20px">${subject?`<b>${esc(subject.name||'—')}</b><br><span class="mut">${esc(subject.email||'')} · ${esc(subject.role||'')}</span>`:(listing?`<b class="lnk" onclick="openTradie('${listing.id}')">${esc(listing.name)}</b><br><span class="mut">${esc(listing.trade||'')}</span>`:'<span class="mut">Not linked</span>')}</div></div>
+   <div class="card"><div class="ch">Reported party</div><div style="padding:12px 20px">${subject?`<b>${esc(subject.name||'—')}</b><br><span class="mut">${esc(subject.email||'')} · ${esc(subject.role||'')}</span>`:(listing?`<b class="lnk" onclick="openTradie(${jsq(listing.id)})">${esc(listing.name)}</b><br><span class="mut">${esc(listing.trade||'')}</span>`:'<span class="mut">Not linked</span>')}</div></div>
   </div>
   <div class="card"><div class="ch">What was reported</div><div style="padding:14px 20px;line-height:1.55">${esc(r.details||r.description||'No extra detail provided.')}</div></div>
   ${r.status==='resolved'
     ?`<div class="card"><div class="ch">Outcome (recorded for both sides)</div><div style="padding:14px 20px;line-height:1.55">${esc(r.outcome||'—')}<div class="mut" style="margin-top:6px;font-size:12px">Actioned ${r.acted_at?fmtDate(r.acted_at):'—'}</div></div></div>`
-    :`<div class="card"><div style="padding:16px 20px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><b>Decide outcome</b><span class="mut" style="font-size:12px;margin-right:auto">Records one outcome for both parties and closes the report. Audited.</span><button class="btn g" onclick="resolveReport('${r.id}')">Resolve report</button></div></div>`}`;
+    :`<div class="card"><div style="padding:16px 20px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><b>Decide outcome</b><span class="mut" style="font-size:12px;margin-right:auto">Records one outcome for both parties and closes the report. Audited.</span><button class="btn g" onclick="resolveReport(${jsq(r.id)})">Resolve report</button></div></div>`}`;
 }catch(err){$('main').innerHTML='<h2>Report</h2>'+errBox(err);}}
 let REV=[],REVPEER=null,REVTAB='customer',REVF={q:'',star:0,range:'all'};
 async function pReviews(){loading('Reviews');try{
@@ -1167,7 +1170,7 @@ async function pReviews(){loading('Reviews');try{
 }catch(e){$('main').innerHTML='<h2>Reviews</h2>'+errBox(e);}}
 async function revTab(k){REVTAB=k;if(k==='peer'&&!REVPEER){try{const [tr,cr]=await Promise.all([sb.from('tradie_reviews').select('*').order('created_at',{ascending:false}).limit(200),sb.from('customer_reviews').select('*').order('created_at',{ascending:false}).limit(200)]);REVPEER={tr:tr.data||[],cr:cr.data||[]};}catch(e){REVPEER={tr:[],cr:[]};}}revShell();}
 function revShell(){
- const tab=(k,l)=>`<div class="${REVTAB===k?'on':''}" onclick="revTab('${k}')">${l}</div>`;
+ const tab=(k,l)=>`<div class="${REVTAB===k?'on':''}" onclick="revTab(${jsq(k)})">${l}</div>`;
  let body='';
  if(REVTAB==='peer'){
    const P=REVPEER||{tr:[],cr:[]};
@@ -1176,7 +1179,7 @@ function revShell(){
    body=`<div class="card"><div class="ch">Tradie → customer</div><table><thead><tr><th>From (tradie)</th><th>Customer</th><th>Rating</th><th>Review</th><th>When</th></tr></thead><tbody>${trRows}</tbody></table></div><div class="card"><div class="ch">Customer reviews</div><table><thead><tr><th>Rating</th><th>Review</th><th>When</th></tr></thead><tbody>${crRows}</tbody></table></div>`;
  } else {
    const sb2=(n,l)=>`<button class="${REVF.star===n?'on':''}" onclick="REVF.star=${n};revShell()">${l}</button>`;
-   const rb=(k,l)=>`<button class="${REVF.range===k?'on':''}" onclick="REVF.range='${k}';revShell()">${l}</button>`;
+   const rb=(k,l)=>`<button class="${REVF.range===k?'on':''}" onclick="REVF.range=${jsq(k)};revShell()">${l}</button>`;
    body=`<div class="fbar">
      <div class="sfield" style="flex:1;min-width:200px"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input id="rev_q" placeholder="Search reviewer or text…" value="${esc(REVF.q)}" oninput="REVF.q=this.value;revRows()"></div>
      <div class="seg">${sb2(0,'All')}${sb2(5,'5★')}${sb2(4,'4★')}${sb2(3,'3★')}${sb2(2,'2★')}${sb2(1,'1★')}</div>
@@ -1192,7 +1195,7 @@ function revRows(){
  const q=(REVF.q||'').toLowerCase(),now=Date.now();let lo=null;
  if(REVF.range==='today')lo=new Date().setHours(0,0,0,0);else if(REVF.range==='7d')lo=now-7*864e5;else if(REVF.range==='30d')lo=now-30*864e5;else if(REVF.range==='365d')lo=now-365*864e5;
  const rows=REV.filter(r=>{if(REVF.star&&(r.rating||0)!==REVF.star)return false;if(lo&&new Date(r.created_at).getTime()<lo)return false;if(q){const hay=((r.from_name||'')+' '+(r.review_text||'')).toLowerCase();if(!hay.includes(q))return false;}return true;});
- const tb=$('rev_rows');if(tb)tb.innerHTML=rows.map(r=>`<tr><td><b>${esc(r.from_name||'—')}</b></td><td style="color:var(--star)">${'★'.repeat(r.rating||0)}${'☆'.repeat(5-(r.rating||0))}</td><td><span class="pill ${r.source==='google'?'n':'g'}">${esc(r.source||'trusttrade')}</span></td><td class="mut" style="max-width:280px">${esc(r.review_text||'')}</td><td>${r.hidden?'<span class="pill r">Hidden</span>':'<span class="pill g">Visible</span>'}</td><td class="right">${r.hidden?'<span class="mut">hidden</span>':`<button class="btn r" onclick="hideReview('${r.id}')">Hide</button>`}</td></tr>`).join('')||'<tr><td colspan=6 class="empty">No reviews match these filters.</td></tr>';
+ const tb=$('rev_rows');if(tb)tb.innerHTML=rows.map(r=>`<tr><td><b>${esc(r.from_name||'—')}</b></td><td style="color:var(--star)">${'★'.repeat(r.rating||0)}${'☆'.repeat(5-(r.rating||0))}</td><td><span class="pill ${r.source==='google'?'n':'g'}">${esc(r.source||'trusttrade')}</span></td><td class="mut" style="max-width:280px">${esc(r.review_text||'')}</td><td>${r.hidden?'<span class="pill r">Hidden</span>':'<span class="pill g">Visible</span>'}</td><td class="right">${r.hidden?'<span class="mut">hidden</span>':`<button class="btn r" onclick="hideReview(${jsq(r.id)})">Hide</button>`}</td></tr>`).join('')||'<tr><td colspan=6 class="empty">No reviews match these filters.</td></tr>';
  const c=$('rev_count');if(c)c.textContent=rows.length+' of '+REV.length+' reviews';
 }
 
@@ -1200,9 +1203,9 @@ async function pReports(){loading('Reports');try{
  const {data,error}=await sb.from('content_reports').select('id,content_type,reason,details,status,created_at').order('created_at',{ascending:false});if(error)throw error;
  $('main').innerHTML=`<h2>Reports</h2><div class="subt">${data.length} reports · 24h SLA (Apple Guideline 1.2)</div>
   <div class="card"><table><thead><tr><th>Type</th><th>Reason</th><th>Status</th><th>When</th><th class="right">Action</th></tr></thead><tbody>
-  ${data.map(r=>`<tr onclick="openReport('${r.id}')" style="cursor:pointer"><td><b>${esc(r.content_type||'—')}</b></td><td>${esc(r.reason||'')}<br><span class="mut" style="font-size:12px">${esc(r.details||'')}</span></td>
+  ${data.map(r=>`<tr onclick="openReport(${jsq(r.id)})" style="cursor:pointer"><td><b>${esc(r.content_type||'—')}</b></td><td>${esc(r.reason||'')}<br><span class="mut" style="font-size:12px">${esc(r.details||'')}</span></td>
    <td>${r.status==='resolved'?'<span class="pill g">Resolved</span>':'<span class="pill a">'+esc(cap(r.status||'open'))+'</span>'}</td><td class="mut">${ago(r.created_at)}</td>
-   <td class="right">${r.status==='resolved'?'<span class="mut">done</span>':`<button class="btn g" onclick="event.stopPropagation();resolveReport('${r.id}')">Resolve</button>`}</td></tr>`).join('')||'<tr><td colspan=5 class="empty">Nothing open. Nothing needs a decision.</td></tr>'}
+   <td class="right">${r.status==='resolved'?'<span class="mut">done</span>':`<button class="btn g" onclick="event.stopPropagation();resolveReport(${jsq(r.id)})">Resolve</button>`}</td></tr>`).join('')||'<tr><td colspan=5 class="empty">Nothing open. Nothing needs a decision.</td></tr>'}
   </tbody></table></div>`;
 }catch(e){$('main').innerHTML='<h2>Reports</h2>'+errBox(e);}}
 
@@ -1222,7 +1225,7 @@ async function pCust(){loading('Customers');try{
  const withJobs=rows.filter(r=>r.jobs>0).length, repeat=rows.filter(r=>r.enq>1).length;
  $('main').innerHTML=`<div style="display:flex;align-items:flex-start"><div><h2>Customers</h2><div class="subt">${cust.length} customers · ${withJobs} booked a job · ${repeat} enquired more than once · click a column to sort</div></div><button class="btn w" style="margin-left:auto" onclick="exportCSV('customers')">Export CSV</button></div>
   <div class="card"><table><thead><tr><th class="srt" onclick="sortBy(this,0,'text')">Name <span class="ar"></span></th><th class="srt" onclick="sortBy(this,1,'text')">Email <span class="ar"></span></th><th class="srt" onclick="sortBy(this,2,'text')">Area <span class="ar"></span></th><th class="srt" onclick="sortBy(this,3,'num')">Enquiries <span class="ar"></span></th><th class="srt" onclick="sortBy(this,4,'num')">Jobs <span class="ar"></span></th><th class="srt" onclick="sortBy(this,5,'date')">Last active <span class="ar"></span></th><th class="srt" onclick="sortBy(this,6,'date')">Joined <span class="ar"></span></th></tr></thead><tbody>
-  ${rows.map(r=>`<tr><td><b class="lnk" onclick="openUser('${r.u.id}')">${esc(r.u.name||'—')}</b>${r.u.suspended?' <span class="pill r">Suspended</span>':''}${r.enq>1?' <span class="pill b" title="Enquired more than once">Repeat</span>':''}</td><td class="mut">${esc(r.u.email||'')}</td><td>${esc(r.u.suburb||'')} ${esc(r.u.postcode||'')}</td><td class="mono">${r.enq||'<span class="mut">0</span>'}</td><td class="mono">${r.jobs||'<span class="mut">0</span>'}</td><td class="mut" data-sort="${r.last||''}">${r.last?ago(r.last):'—'}</td><td class="mut" data-sort="${r.u.created_at||''}">${fmtDate(r.u.created_at)}</td></tr>`).join('')||'<tr><td colspan=7 class="empty">No customers yet.</td></tr>'}
+  ${rows.map(r=>`<tr><td><b class="lnk" onclick="openUser(${jsq(r.u.id)})">${esc(r.u.name||'—')}</b>${r.u.suspended?' <span class="pill r">Suspended</span>':''}${r.enq>1?' <span class="pill b" title="Enquired more than once">Repeat</span>':''}</td><td class="mut">${esc(r.u.email||'')}</td><td>${esc(r.u.suburb||'')} ${esc(r.u.postcode||'')}</td><td class="mono">${r.enq||'<span class="mut">0</span>'}</td><td class="mono">${r.jobs||'<span class="mut">0</span>'}</td><td class="mut" data-sort="${r.last||''}">${r.last?ago(r.last):'—'}</td><td class="mut" data-sort="${r.u.created_at||''}">${fmtDate(r.u.created_at)}</td></tr>`).join('')||'<tr><td colspan=7 class="empty">No customers yet.</td></tr>'}
   </tbody></table></div>`;
 }catch(e){$('main').innerHTML='<h2>Customers</h2>'+errBox(e);}}
 
@@ -1250,7 +1253,7 @@ async function pSettings(){loading('Settings');try{
    return `<div style="display:flex;align-items:center;gap:16px;padding:16px 20px;border-top:1px solid var(--line2)">
      <div style="flex:1"><div style="font-weight:650;font-size:14px">${esc(c.label||c.key)}</div><div class="mut" style="font-size:12px;margin-top:3px">${esc(desc[c.key]||'')}</div><div class="mut" style="font-size:10.5px;margin-top:4px;font-family:ui-monospace,monospace">${esc(c.key)}${c.updated_at?' · updated '+ago(c.updated_at):''}</div></div>
      <div style="font-family:var(--fd);font-size:22px;font-weight:800;letter-spacing:-.03em;min-width:66px;text-align:right;${isBool?(on?'color:var(--green)':'color:var(--mut)'):''}">${disp}</div>
-     <button class="btn w" onclick="editSetting('${c.key}','${esc(c.label||c.key)}','${esc(c.value||'')}')">Edit</button>
+     <button class="btn w" onclick="editSetting(${jsq(c.key)},${jsq(c.label||c.key)},${jsq(c.value||'')})">Edit</button>
    </div>`;};
  const who=($('whoami')&&$('whoami').textContent&&$('whoami').textContent!=='—')?$('whoami').textContent:((USER&&USER.email)||'Admin');
  const inits=(String(who).replace(/@.*/,'').split(/[ .]+/).map(w=>w[0]||'').join('').slice(0,2)||'A').toUpperCase();
@@ -1273,7 +1276,7 @@ async function pSettings(){loading('Settings');try{
   </div>
   <div class="card"><div class="ch">Platform configuration</div>${(data||[]).map(row).join('')||'<div class="empty">No settings yet.</div>'}</div>
   <div class="subt">These keys are the single source of truth. The app reads them, so one change updates every surface.</div>`;
- const tab=(k,l)=>`<div class="${SETTINGS_TAB===k?'on':''}" onclick="setSettingsTab('${k}')">${l}</div>`;
+ const tab=(k,l)=>`<div class="${SETTINGS_TAB===k?'on':''}" onclick="setSettingsTab(${jsq(k)})">${l}</div>`;
  $('main').innerHTML=`<h2>Settings</h2><div class="subt">Your account, appearance and platform config · every change is audited</div>
   <div class="tabs">${tab('general','General')}${tab('demo','Demo &amp; sandbox')}</div>
   ${SETTINGS_TAB==='demo'?'<div id="set_demo"><div class="mut" style="padding:20px 2px">Loading demo accounts…</div></div>':generalHTML}`;
@@ -1286,12 +1289,12 @@ async function renderDemoAccounts(){
    sb.from('listings').select('id,name,trade,suburb,status').eq('is_demo',true).is('deleted_at',null).order('name'),
    sb.from('profiles').select('id,name,email,created_at').eq('is_demo',true).eq('role','customer').order('created_at',{ascending:false})
   ]);
-  const trRows=(tr.data||[]).map(t=>`<tr><td><b class="lnk" onclick="openTradie('${t.id}')">${esc(t.name)}</b></td><td>${esc(t.trade||'—')}</td><td class="mut">${esc(t.suburb||'')}</td><td>${t.status==='approved'?'<span class="pill g">Live</span>':'<span class="pill n">'+esc(cap(t.status||'—'))+'</span>'}</td><td class="right"><button class="btn g" onclick="previewDash('${t.id}')" title="Open this mock tradie's app dashboard to see how the tradie side works">Tradie app</button> <button class="btn w" onclick="openTradie('${t.id}')">Profile</button></td></tr>`).join('')||'<tr><td colspan=5 class="empty">No mock tradies yet. Create one above, then open its Tradie app.</td></tr>';
-  const cuRows=(cu.data||[]).map(u=>`<tr><td><b class="lnk" onclick="openUser('${u.id}')">${esc(u.name||'—')}</b></td><td class="mut">${esc(u.email||'')}</td><td class="mut">${ago(u.created_at)}</td><td class="right"><button class="btn w" onclick="openUser('${u.id}')">Open</button></td></tr>`).join('')||'<tr><td colspan=4 class="empty">No mock customers yet. Create one above.</td></tr>';
+  const trRows=(tr.data||[]).map(t=>`<tr><td><b class="lnk" onclick="openTradie(${jsq(t.id)})">${esc(t.name)}</b></td><td>${esc(t.trade||'—')}</td><td class="mut">${esc(t.suburb||'')}</td><td>${t.status==='approved'?'<span class="pill g">Live</span>':'<span class="pill n">'+esc(cap(t.status||'—'))+'</span>'}</td><td class="right"><button class="btn g" onclick="previewDash(${jsq(t.id)})" title="Open this mock tradie's app dashboard to see how the tradie side works">Tradie app</button> <button class="btn w" onclick="openTradie(${jsq(t.id)})">Profile</button></td></tr>`).join('')||'<tr><td colspan=5 class="empty">No mock tradies yet. Create one above, then open its Tradie app.</td></tr>';
+  const cuRows=(cu.data||[]).map(u=>`<tr><td><b class="lnk" onclick="openUser(${jsq(u.id)})">${esc(u.name||'—')}</b></td><td class="mut">${esc(u.email||'')}</td><td class="mut">${ago(u.created_at)}</td><td class="right"><button class="btn w" onclick="openUser(${jsq(u.id)})">Open</button></td></tr>`).join('')||'<tr><td colspan=4 class="empty">No mock customers yet. Create one above.</td></tr>';
   el.innerHTML=`
    <div class="card"><div class="ch">Create a sandbox account</div><div style="padding:14px 20px">
      <div class="mut" style="font-size:12.5px;margin-bottom:12px;line-height:1.5">Demo accounts are flagged <b>Demo</b> and hidden from the public website, the app, the main Tradies / Customers lists <b>and every stat</b>. They only live here so you can safely explore. Hit <b>Tradie app</b> on any mock tradie below to click through the real tradie experience (jobs, enquiries, quotes, profile) with fake data. Nothing here touches real users or the live site.</div>
-     <div style="display:flex;gap:9px;flex-wrap:wrap"><button class="btn g" onclick="createMock('tradie')">+ Create mock tradie</button><button class="btn w" onclick="createMock('customer')">+ Create mock customer</button>${(tr.data||[]).length?`<button class="btn w" onclick="previewDash('${(tr.data||[])[0].id}')">Open the tradie app</button>`:''}</div>
+     <div style="display:flex;gap:9px;flex-wrap:wrap"><button class="btn g" onclick="createMock('tradie')">+ Create mock tradie</button><button class="btn w" onclick="createMock('customer')">+ Create mock customer</button>${(tr.data||[]).length?`<button class="btn w" onclick="previewDash(${jsq((tr.data||[])[0].id)})">Open the tradie app</button>`:''}</div>
    </div></div>
    <div class="card"><div class="ch">Mock tradies (${(tr.data||[]).length})</div><table><thead><tr><th>Name</th><th>Trade</th><th>Area</th><th>Status</th><th class="right">Action</th></tr></thead><tbody>${trRows}</tbody></table></div>
    <div class="card"><div class="ch">Mock customers (${(cu.data||[]).length})</div><table><thead><tr><th>Name</th><th>Email</th><th>Created</th><th class="right">Action</th></tr></thead><tbody>${cuRows}</tbody></table></div>
@@ -1324,7 +1327,7 @@ async function createMock(type){toast('Creating mock '+type+'…');
   toast('Mock '+type+' created. Build it out.');
   if(data.kind==='tradie')openTradie(data.id);else openUser(data.id);
  }catch(e){toast(String((e&&e.message)||e));}}
-function editSetting(key,label,cur){const isBool=/^(true|false)$/i.test(cur||'');const field=isBool?`<select id="setv" style="margin-top:10px"><option value="true" ${/^true$/i.test(cur)?'selected':''}>On</option><option value="false" ${/^false$/i.test(cur)?'selected':''}>Off</option></select>`:`<input id="setv" value="${esc(cur)}" style="margin-top:10px">`;modal(`<h3>${esc(label)}</h3><p style="color:var(--mut);font-size:12.5px;margin:4px 0 0">${esc(key)}</p>${field}<div class="mf"><button class="btn w" onclick="closeM()">Cancel</button><button class="btn g" onclick="saveSetting('${key}')">Save</button></div>`);setTimeout(()=>{const e=$('setv');if(e){e.focus();if(e.select)e.select();}},60);}
+function editSetting(key,label,cur){const isBool=/^(true|false)$/i.test(cur||'');const field=isBool?`<select id="setv" style="margin-top:10px"><option value="true" ${/^true$/i.test(cur)?'selected':''}>On</option><option value="false" ${/^false$/i.test(cur)?'selected':''}>Off</option></select>`:`<input id="setv" value="${esc(cur)}" style="margin-top:10px">`;modal(`<h3>${esc(label)}</h3><p style="color:var(--mut);font-size:12.5px;margin:4px 0 0">${esc(key)}</p>${field}<div class="mf"><button class="btn w" onclick="closeM()">Cancel</button><button class="btn g" onclick="saveSetting(${jsq(key)})">Save</button></div>`);setTimeout(()=>{const e=$('setv');if(e){e.focus();if(e.select)e.select();}},60);}
 async function saveSetting(key){const v=val('setv');const {error}=await sb.from('app_config').update({value:v,updated_at:new Date().toISOString(),updated_by:USER.id}).eq('key',key);if(error){toast(error.message);return;}await audit('setting_updated','app_config',key,key+'='+v);closeM();toast('Saved');pSettings();}
 
 /* ===== SECURITY · 2FA (self-service) ===== */
@@ -1333,7 +1336,7 @@ async function pSecurity(){loading('Security');try{
  const verified=((fl&&fl.totp)||[]).filter(f=>f.status==='verified');
  const {data:aal}=await sb.auth.mfa.getAuthenticatorAssuranceLevel();
  const lvl=(aal&&aal.currentLevel)||'—';
- const rows=verified.map(f=>`<div style="display:flex;align-items:center;gap:12px;padding:14px 20px;border-top:1px solid var(--line2)"><span style="width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px var(--greenb)"></span><div style="flex:1"><b style="font-size:13.5px">${esc(f.friendly_name||'Authenticator app')}</b><br><span class="mut" style="font-size:12px">TOTP · added ${f.created_at?fmtDate(f.created_at):'—'}</span></div><button class="btn r" onclick="secRemove('${f.id}')">Remove</button></div>`).join('')||'<div class="empty">No authenticator set up. Add one below.</div>';
+ const rows=verified.map(f=>`<div style="display:flex;align-items:center;gap:12px;padding:14px 20px;border-top:1px solid var(--line2)"><span style="width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px var(--greenb)"></span><div style="flex:1"><b style="font-size:13.5px">${esc(f.friendly_name||'Authenticator app')}</b><br><span class="mut" style="font-size:12px">TOTP · added ${f.created_at?fmtDate(f.created_at):'—'}</span></div><button class="btn r" onclick="secRemove(${jsq(f.id)})">Remove</button></div>`).join('')||'<div class="empty">No authenticator set up. Add one below.</div>';
  $('main').innerHTML=`<h2>Security · 2FA</h2><div class="subt">Manage the authenticator that protects the admin console · only affects your admin login, never the app</div>
   <div class="kpis"><div class="kpi"><div class="k">This session</div><b style="${lvl==='aal2'?'color:var(--green)':'color:var(--amber)'}">${lvl==='aal2'?'2FA verified':esc(lvl)}</b></div>
    <div class="kpi"><div class="k">Authenticators</div><b>${verified.length}</b></div>
@@ -1352,7 +1355,7 @@ async function secAdd(){
  window.SEC_ENROLL=data.id;
  const uri=data.totp.uri||('otpauth://totp/TrustTrade%20Admin?secret='+data.totp.secret+'&issuer=TrustTrade');
  box.innerHTML=`<div class="card"><div class="ch">Add authenticator</div><div style="padding:18px;display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start">
-   <div style="background:#fff;padding:14px;border-radius:22px;box-shadow:var(--sh)"><canvas id="sec_qr" style="display:block"></canvas></div>
+   <div style="background:#fff;padding:14px;border-radius:22px;box-shadow:var(--sh)"><div id="sec_qr" style="width:190px;min-height:190px;font-size:12px"></div></div>
    <div style="flex:1;min-width:230px">
      <div style="font-size:13.5px;font-weight:650;margin-bottom:6px">1. Scan with Google Authenticator or Authy</div>
      <div class="mut" style="font-size:12px">Can't scan? Add this key manually:</div>
@@ -1363,7 +1366,7 @@ async function secAdd(){
      <div id="sec_err" class="err" style="display:none;margin-top:10px"></div>
      <div style="margin-top:12px;display:flex;gap:8px"><button class="btn g" onclick="secVerify()">Verify &amp; save</button><button class="btn w" onclick="pSecurity()">Cancel</button></div>
    </div></div></div>`;
- setTimeout(()=>{if(window.QRCode&&QRCode.toCanvas){QRCode.toCanvas($('sec_qr'),uri,{width:190,margin:1,color:{dark:'#101010',light:'#ffffff'}},()=>{});}const c=$('sec_code');if(c)c.focus();},40);
+ showQr($('sec_qr'),data.totp.qr_code);setTimeout(()=>{const c=$('sec_code');if(c)c.focus();},40);
 }
 async function secVerify(){
  const code=(val('sec_code')||'').trim(),err=$('sec_err');
@@ -1388,7 +1391,7 @@ async function pMessages(){loading('Messages');try{
  const threads=(data||[]).filter(e=>Array.isArray(e.messages)&&e.messages.length);
  $('main').innerHTML=`<h2>Messages</h2><div class="subt">${threads.length} threads · opening one needs a reason (logged)</div>
   <div class="card"><table><thead><tr><th>Customer</th><th>Tradie</th><th>Msgs</th><th>Stage</th><th>When</th><th class="right">Action</th></tr></thead><tbody>
-  ${threads.map(e=>`<tr><td><b>${esc(e.from_name||'—')}</b><br><span class="mut" style="font-size:12px">${esc(e.from_town||'')}</span></td><td>${esc(names[e.listing_id]||'—')}</td><td class="mono">${e.messages.length}</td><td>${esc(e.stage||e.status||'—')}</td><td class="mut">${ago(e.created_at)}</td><td class="right"><button class="btn w" onclick="viewThread('${e.id}')">View thread</button></td></tr>`).join('')||'<tr><td colspan=6 class="empty">No message threads yet. They appear once a customer and tradie start chatting.</td></tr>'}
+  ${threads.map(e=>`<tr><td><b>${esc(e.from_name||'—')}</b><br><span class="mut" style="font-size:12px">${esc(e.from_town||'')}</span></td><td>${esc(names[e.listing_id]||'—')}</td><td class="mono">${e.messages.length}</td><td>${esc(e.stage||e.status||'—')}</td><td class="mut">${ago(e.created_at)}</td><td class="right"><button class="btn w" onclick="viewThread(${jsq(e.id)})">View thread</button></td></tr>`).join('')||'<tr><td colspan=6 class="empty">No message threads yet. They appear once a customer and tradie start chatting.</td></tr>'}
   </tbody></table></div>`;
 }catch(e){$('main').innerHTML='<h2>Messages</h2>'+errBox(e);}}
 function viewThread(id){ask('Open this private conversation?','Reading private messages is logged with your reason. Only do this to resolve a report or a safety issue.','Why are you opening this thread?',async r=>{if(r.trim().length<9){toast('Reason too short');return;}closeM();await audit('thread_viewed','enquiry',id,r);openThread(id);});}
@@ -1461,18 +1464,18 @@ async function sendBroadcast(){const aud=val('bcaud'),title=val('bctitle').trim(
 let MODTAB='words';
 function modTab(k){MODTAB=k;pModeration();}
 async function pModeration(){loading('Moderation');try{
- const tab=(k,l)=>`<div class="${MODTAB===k?'on':''}" onclick="modTab('${k}')">${l}</div>`;
+ const tab=(k,l)=>`<div class="${MODTAB===k?'on':''}" onclick="modTab(${jsq(k)})">${l}</div>`;
  let body='';
  if(MODTAB==='gallery'){
    const [g,names]=await Promise.all([sb.from('gallery_images').select('*').order('created_at',{ascending:false}).limit(200),listingNames()]);
    const data=g.data||[];
-   body=`<div class="card"><div style="padding:14px 20px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px">${data.map(im=>`<div style="background:var(--panel2);border-radius:18px;overflow:hidden;${im.hidden?'opacity:.5':''}"><div class="zoomable" style="aspect-ratio:1;background:var(--cream) url('${esc(im.image_url||'')}') center/cover"></div><div style="padding:10px 12px 12px"><div class="mut" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(names[im.listing_id]||'—')}</div>${im.caption?`<div style="font-size:12px;margin:2px 0 6px">${esc(im.caption)}</div>`:'<div style="height:4px"></div>'}${im.hidden?`<button class="btn g" style="width:100%" onclick="restoreImage('${im.id}')">Restore</button>`:`<button class="btn r" style="width:100%" onclick="hideImage('${im.id}')">Hide</button>`}</div></div>`).join('')||'<div class="empty">No gallery images yet.</div>'}</div></div>`;
+   body=`<div class="card"><div style="padding:14px 20px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px">${data.map(im=>`<div style="background:var(--panel2);border-radius:18px;overflow:hidden;${im.hidden?'opacity:.5':''}"><div class="zoomable" style="aspect-ratio:1;background:var(--cream) url('${cssUrl(im.image_url)}') center/cover"></div><div style="padding:10px 12px 12px"><div class="mut" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(names[im.listing_id]||'—')}</div>${im.caption?`<div style="font-size:12px;margin:2px 0 6px">${esc(im.caption)}</div>`:'<div style="height:4px"></div>'}${im.hidden?`<button class="btn g" style="width:100%" onclick="restoreImage(${jsq(im.id)})">Restore</button>`:`<button class="btn r" style="width:100%" onclick="hideImage(${jsq(im.id)})">Hide</button>`}</div></div>`).join('')||'<div class="empty">No gallery images yet.</div>'}</div></div>`;
  } else if(MODTAB==='identifiers'){
    const bi=await sb.from('banned_identifiers').select('*').order('banned_at',{ascending:false});
-   body=`<div class="card"><div class="ch" style="display:flex;align-items:center">Banned identifiers<button class="btn g" style="margin-left:auto" onclick="addBannedId()">Add</button></div><table><thead><tr><th>Kind</th><th>Value</th><th class="right">Action</th></tr></thead><tbody>${(bi.data||[]).map(x=>`<tr><td>${esc(x.kind||'')}</td><td class="mono">${esc(x.value||'')}</td><td class="right"><button class="btn r" onclick="delBannedId('${x.id}')">Remove</button></td></tr>`).join('')||'<tr><td colspan=3 class="empty">No banned identifiers.</td></tr>'}</tbody></table></div>`;
+   body=`<div class="card"><div class="ch" style="display:flex;align-items:center">Banned identifiers<button class="btn g" style="margin-left:auto" onclick="addBannedId()">Add</button></div><table><thead><tr><th>Kind</th><th>Value</th><th class="right">Action</th></tr></thead><tbody>${(bi.data||[]).map(x=>`<tr><td>${esc(x.kind||'')}</td><td class="mono">${esc(x.value||'')}</td><td class="right"><button class="btn r" onclick="delBannedId(${jsq(x.id)})">Remove</button></td></tr>`).join('')||'<tr><td colspan=3 class="empty">No banned identifiers.</td></tr>'}</tbody></table></div>`;
  } else {
    const bw=await sb.from('banned_words').select('*').order('word');
-   body=`<div class="card"><div class="ch" style="display:flex;align-items:center">Banned words<button class="btn g" style="margin-left:auto" onclick="addBannedWord()">Add</button></div><table><thead><tr><th>Word</th><th>Severity</th><th class="right">Action</th></tr></thead><tbody>${(bw.data||[]).map(w=>`<tr><td><b>${esc(w.word||'')}</b></td><td>${esc(w.severity||'')}</td><td class="right"><button class="btn r" onclick="delBannedWord('${esc(w.word||'')}')">Remove</button></td></tr>`).join('')||'<tr><td colspan=3 class="empty">No banned words.</td></tr>'}</tbody></table></div>`;
+   body=`<div class="card"><div class="ch" style="display:flex;align-items:center">Banned words<button class="btn g" style="margin-left:auto" onclick="addBannedWord()">Add</button></div><table><thead><tr><th>Word</th><th>Severity</th><th class="right">Action</th></tr></thead><tbody>${(bw.data||[]).map(w=>`<tr><td><b>${esc(w.word||'')}</b></td><td>${esc(w.severity||'')}</td><td class="right"><button class="btn r" onclick="delBannedWord(${jsq(w.word||'')})">Remove</button></td></tr>`).join('')||'<tr><td colspan=3 class="empty">No banned words.</td></tr>'}</tbody></table></div>`;
  }
  $('main').innerHTML=`<h2>Moderation</h2><div class="subt">Blocklists and content moderation · every change is audited</div>
   <div class="tabs">${tab('words','Banned words')}${tab('identifiers','Identifiers')}${tab('gallery','Gallery')}</div>${body}`;
@@ -1513,7 +1516,7 @@ async function pSystem(){loading('System');try{
  const dot=st[0]==='g'?'var(--green)':st[0]==='a'?'var(--amber)':st[0]==='r'?'var(--red)':'var(--mut)';
  const dbg=st[0]==='g'?'var(--greenb)':st[0]==='a'?'var(--amberb)':st[0]==='r'?'var(--redb)':'var(--cream)';
  const mtile=(bg,col,ico,val,label,warn)=>`<div class="kpi"><div class="kpi-top"><span class="kpi-ic" style="background:${bg};color:${col}"><svg viewBox="0 0 24 24">${MICO[ico]}</svg></span></div><b style="${warn?'color:var(--red)':''}">${val}</b><div class="k">${label}</div></div>`;
- const card=(ic,bg,col,title,desc,dest)=>`<div class="syscard" onclick="go('${dest}')"><span class="kpi-ic" style="background:${bg};color:${col}"><svg viewBox="0 0 24 24">${SYSICO[ic]}</svg></span><div class="syscard-t"><b>${title}</b><span>${desc}</span></div><svg class="syscard-ch" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></div>`;
+ const card=(ic,bg,col,title,desc,dest)=>`<div class="syscard" onclick="go(${jsq(dest)})"><span class="kpi-ic" style="background:${bg};color:${col}"><svg viewBox="0 0 24 24">${SYSICO[ic]}</svg></span><div class="syscard-t"><b>${title}</b><span>${desc}</span></div><svg class="syscard-ch" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></div>`;
  $('main').innerHTML=`<div style="display:flex;align-items:flex-start"><div><h2>System</h2><div class="subt">How the platform is running · controls &amp; configuration</div></div><button class="btn w" style="margin-left:auto" onclick="go('health')">Open health monitor</button></div>
   <div class="card" style="padding:0;margin:14px 0 18px"><div style="display:flex;align-items:center;gap:14px;padding:16px 20px;flex-wrap:wrap">
     <span style="width:44px;height:44px;border-radius:14px;display:grid;place-items:center;flex-shrink:0;background:${dbg}"><span style="width:12px;height:12px;border-radius:50%;background:${dot}"></span></span>
@@ -1569,8 +1572,8 @@ async function pPlanReads(){loading('Plan reads');try{
    const url=PLANSIG[p.image_path]||'';
    const names=(Array.isArray(p.rooms)?p.rooms:[]).map(r=>r&&r.name).filter(Boolean);
    const pill=p.status==='ok'?'<span class="pill g">Read</span>':`<span class="pill r">${esc(p.status||'error')}</span>`;
-   return `<div onclick="openPlanRead('${p.id}')" style="background:var(--panel);border-radius:16px;box-shadow:0 2px 7px rgba(16,16,16,.06);cursor:pointer;overflow:hidden">
-     <div style="width:100%;aspect-ratio:4/3;background:#f1efeb center/cover no-repeat;${url?`background-image:url('${esc(url)}')`:''};display:grid;place-items:center">${url?'':'<span class="mut" style="font-size:12px">no image</span>'}</div>
+   return `<div onclick="openPlanRead(${jsq(p.id)})" style="background:var(--panel);border-radius:16px;box-shadow:0 2px 7px rgba(16,16,16,.06);cursor:pointer;overflow:hidden">
+     <div style="width:100%;aspect-ratio:4/3;background:#f1efeb center/cover no-repeat;${url?`background-image:url('${cssUrl(url)}')`:''};display:grid;place-items:center">${url?'':'<span class="mut" style="font-size:12px">no image</span>'}</div>
      <div style="padding:11px 13px 13px"><div style="display:flex;align-items:center;gap:8px">${pill}<span class="mut" style="font-size:11.5px;margin-left:auto">${ago(p.created_at)}</span></div>
        <div style="font-weight:800;font-size:15px;margin-top:8px">${p.room_count!=null?p.room_count+' room'+(p.room_count===1?'':'s'):'—'}</div>
        <div class="mut" style="font-size:12px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${names.length?esc(names.join(', ')):'—'}</div>
@@ -1635,7 +1638,7 @@ async function renderUptime(){
  rows.forEach(x=>{const t=new Date(x.checked_at).getTime();if(t<start)return;const idx=Math.min(n-1,Math.floor((t-start)/bms));buckets[idx]=Math.max(buckets[idx],x.worst);});
  const seg=buckets.map(v=>{const col=v<0?'var(--line2)':v===0?'var(--green)':v===1?'var(--amber)':'var(--red)';return `<span style="flex:1;min-width:1px;height:30px;border-radius:2px;background:${col}"></span>`;}).join('');
  const up=rows.length?Math.round(rows.filter(x=>x.worst===0).length/rows.length*100):null;
- const rb=(k,l)=>`<button class="${HWIN===k?'on':''}" onclick="setHWin('${k}')">${l}</button>`;
+ const rb=(k,l)=>`<button class="${HWIN===k?'on':''}" onclick="setHWin(${jsq(k)})">${l}</button>`;
  const barLbl=HWIN==='ytd'?'1 day':HWINS[HWIN].lbl;
  el.innerHTML=`<div class="card"><div class="ch" style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">Uptime history${up!=null?` <span class="mut" style="font-weight:500;font-size:12px">· ${up}% healthy (${rows.length} checks)</span>`:''}<div class="seg" style="margin-left:auto">${rb('day','Day')}${rb('week','Week')}${rb('month','Month')}${rb('year','Year')}${rb('ytd','YTD')}</div></div>
   <div style="padding:16px 20px"><div style="display:flex;gap:1px;align-items:flex-end">${seg}</div>
@@ -1657,7 +1660,7 @@ async function restoreImage(id){const {error}=await sb.from('gallery_images').up
 
 /* ===== TRADIE PROFILE (live) ===== */
 const kv=(l,v)=>`<div class="kv"><span>${esc(l)}</span><span>${v==null||v===''?'<span class="mut">—</span>':esc(v)}</span></div>`;
-const stars=r=>'★'.repeat(r||0)+'☆'.repeat(5-(r||0));
+const stars=r=>{r=Math.max(0,Math.min(5,Math.round(Number(r)||0)));return '★'.repeat(r)+'☆'.repeat(5-r);};
 const DAYORD=['mon','tue','wed','thu','fri','sat','sun'];
 function t12(hhmm){const m=/^(\d{1,2}):(\d{2})/.exec(hhmm||'');if(!m)return hhmm||'';let h=+m[1];const ap=h>=12?'PM':'AM';h=h%12||12;return h+':'+m[2]+' '+ap;}
 function fmtHours(v){if(v==null)return '—';if(typeof v==='string')return v;if(typeof v==='object'){if(v.closed||v.mode==='closed')return 'Closed';if(v.mode==='emergency')return 'Emergency only';if(v.mode==='24h'||(v.open==='00:00'&&(v.close==='23:59'||v.close==='24:00')))return 'Open 24 hours';if(v.open&&v.close)return t12(v.open)+' – '+t12(v.close);}return '—';}
@@ -1688,18 +1691,18 @@ function renderTP(){const t=TP.t,bk=TP.bk,rev=TP.rev;
    <div class="card"><div class="ch">Gallery <span class="mut" id="agCount"></span></div><div style="padding:14px 20px">
      <div class="mut" style="font-size:12.5px;margin-bottom:12px">Add or remove this tradie's work photos. Drag nothing — just tap the tile to add, or ✕ to remove. Changes publish when you press <b>Save gallery</b>.</div>
      <div id="agGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px"></div>
-     <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap"><button class="btn w" onclick="agAddUrl()">Add by URL</button><button class="btn g" id="agSaveBtn" onclick="agSave('${t.id}')">Save gallery</button></div>
+     <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap"><button class="btn w" onclick="agAddUrl()">Add by URL</button><button class="btn g" id="agSaveBtn" onclick="agSave(${jsq(t.id)})">Save gallery</button></div>
    </div></div>`,
   `<div class="card"><div class="ch">Availability &amp; area</div><div style="padding:6px 20px">${hoursRows||kv('Business hours','—')}${kv('Service radius',t.service_radius_km?t.service_radius_km+' km':'—')}${kv('Suburb · postcode',(t.suburb||'')+' '+(t.postcode||''))}${kv('Cap slot',t.cap_slot||'—')}</div></div>`,
   `<div class="card"><div class="ch">Reviews (${rev.length})</div><div style="padding:6px 20px">${rev.length?rev.map(r=>`<div style="padding:13px 0;border-bottom:1px solid var(--line2)"><div style="display:flex;align-items:center;gap:8px"><b>${esc(r.from_name||'—')}</b><span style="color:var(--star)">${stars(r.rating)}</span><span class="pill ${r.source==='google'?'n':'g'}" style="margin-left:auto">${esc(r.source||'trusttrade')}</span>${r.hidden?'<span class="pill r">Hidden</span>':''}</div><div style="font-size:13px;color:var(--ink2);margin-top:6px">${esc(r.review_text||'')}</div>${r.reply_text?`<div style="margin-top:10px;padding:11px 14px;background:var(--panel2);border-radius:16px;font-size:13.5px"><b>Reply</b> ${esc(r.reply_text)}</div>`:''}</div>`).join(''):'<div class="empty" style="padding:14px 0">No reviews yet.</div>'}</div></div>`,
   `<div class="card"><div class="ch">Bookings (${bk.length})</div>${bk.length?`<table><tbody>${bk.map(b=>`<tr><td><b>${esc(b.job_title||'Job')}</b></td><td>${esc(b.status||'')}</td><td class="mut">${fmtDate(b.slot_start)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No bookings yet.</div>'}</div>`,
-  `<div class="card"><div class="ch">Conversations (${(TP.enq||[]).length})</div>${(TP.enq&&TP.enq.length)?`<table><thead><tr><th>Customer</th><th>Msgs</th><th>Stage</th><th>When</th><th class="right">Action</th></tr></thead><tbody>${TP.enq.map(e=>`<tr><td><b>${esc(e.from_name||'—')}</b></td><td class="mono">${Array.isArray(e.messages)?e.messages.length:0}</td><td>${esc(e.stage||e.status||'—')}</td><td class="mut">${ago(e.created_at)}</td><td class="right">${Array.isArray(e.messages)&&e.messages.length?`<button class="btn w" onclick="viewThread('${e.id}')">View thread</button>`:'<span class="mut">—</span>'}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No conversations for this tradie yet.</div>'}</div>`,
+  `<div class="card"><div class="ch">Conversations (${(TP.enq||[]).length})</div>${(TP.enq&&TP.enq.length)?`<table><thead><tr><th>Customer</th><th>Msgs</th><th>Stage</th><th>When</th><th class="right">Action</th></tr></thead><tbody>${TP.enq.map(e=>`<tr><td><b>${esc(e.from_name||'—')}</b></td><td class="mono">${Array.isArray(e.messages)?e.messages.length:0}</td><td>${esc(e.stage||e.status||'—')}</td><td class="mut">${ago(e.created_at)}</td><td class="right">${Array.isArray(e.messages)&&e.messages.length?`<button class="btn w" onclick="viewThread(${jsq(e.id)})">View thread</button>`:'<span class="mut">—</span>'}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No conversations for this tradie yet.</div>'}</div>`,
   `<div class="kpis" style="margin:0"><div class="kpi"><div class="k">Profile views</div><b>${t.stat_views||0}</b></div><div class="kpi"><div class="k">Enquiries</div><b>${t.stat_enquiries||0}</b></div><div class="kpi"><div class="k">Calls</div><b>${t.stat_calls||0}</b></div><div class="kpi"><div class="k">Emails</div><b>${t.stat_emails||0}</b></div><div class="kpi"><div class="k">Jobs done</div><b>${t.stat_jobs_complete||0}</b></div><div class="kpi"><div class="k">Reply time</div><b>${respAvg!=null?respAvg+'m':'—'}</b></div></div>`
  ][TPTAB];
  $('main').innerHTML=`${backLink('tradies','Tradies')}
   <div class="phead"><div class="pt"><h2>${esc(t.name)}</h2>
    ${t.status==='approved'?'<span class="pill g">Live</span>':t.status==='hidden'?'<span class="pill r">Hidden</span>':'<span class="pill n">'+esc(cap(t.status||''))+'</span>'}${t.is_demo?'<span class="pill b" title="Demo: hidden from the public site">Demo</span>':''}${t.qualified?'<span class="pill b">Licensed</span>':''}</div>
-   <div class="pa"><button class="btn w" onclick="previewDash('${t.id}')">Dashboard</button> <button class="btn w" onclick="publicProfile('${esc(t.slug||'')}','${esc(t.status||'')}')">Public profile</button> <button class="btn w" onclick="editTradieForm()">Edit</button> ${t.status==='hidden'?`<button class="btn g" onclick="restoreListing('${t.id}','${esc(t.name)}')">Restore</button>`:`<button class="btn r" onclick="hideListing('${t.id}','${esc(t.name)}')">Hide</button>`} <button class="btn r" onclick="deleteListing('${t.id}','${esc(t.name)}')"><svg viewBox="0 0 24 24" style="width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>Delete</button></div></div>
+   <div class="pa"><button class="btn w" onclick="previewDash(${jsq(t.id)})">Dashboard</button> <button class="btn w" onclick="publicProfile(${jsq(t.slug||'')},${jsq(t.status||'')})">Public profile</button> <button class="btn w" onclick="editTradieForm()">Edit</button> ${t.status==='hidden'?`<button class="btn g" onclick="restoreListing(${jsq(t.id)},${jsq(t.name)})">Restore</button>`:`<button class="btn r" onclick="hideListing(${jsq(t.id)},${jsq(t.name)})">Hide</button>`} <button class="btn r" onclick="deleteListing(${jsq(t.id)},${jsq(t.name)})"><svg viewBox="0 0 24 24" style="width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>Delete</button></div></div>
   <div class="subt">${esc(t.trade||'')} · ${esc(t.suburb||t.location||'')} ${esc(t.postcode||'')} · ABN ${esc(t.abn||'—')}</div>
   <div class="kpis" style="margin:16px 0 6px">
    <div class="kpi"><div class="k">Rating</div><b>${t.rating||'—'}</b><div class="d">${t.review_count||0} reviews</div></div>
@@ -1720,7 +1723,7 @@ function renderTP(){const t=TP.t,bk=TP.bk,rev=TP.rev;
 let AG=[];
 function galInit(){AG=(Array.isArray(TP.t.photos)?TP.t.photos:[]).filter(Boolean).map(String);agGrid();apRender();}
 function agGrid(){const g=$('agGrid');if(!g)return;
- g.innerHTML=AG.map((u,i)=>`<div style="position:relative;aspect-ratio:1;border-radius:16px;overflow:hidden;background:var(--panel2) center/cover no-repeat;background-image:url('${esc(u)}')"><button title="Remove" onclick="agRemove(${i})" style="position:absolute;top:6px;right:6px;width:26px;height:26px;border:0;border-radius:50%;background:rgba(0,0,0,.62);color:#fff;font-size:16px;line-height:1;cursor:pointer">&times;</button></div>`).join('')
+ g.innerHTML=AG.map((u,i)=>`<div style="position:relative;aspect-ratio:1;border-radius:16px;overflow:hidden;background:var(--panel2) center/cover no-repeat;background-image:url('${cssUrl(u)}')"><button title="Remove" onclick="agRemove(${i})" style="position:absolute;top:6px;right:6px;width:26px;height:26px;border:0;border-radius:50%;background:rgba(0,0,0,.62);color:#fff;font-size:16px;line-height:1;cursor:pointer">&times;</button></div>`).join('')
   +`<label style="aspect-ratio:1;border-radius:16px;border:2px dashed var(--line2);display:grid;place-items:center;cursor:pointer;color:var(--mut)"><input type="file" accept="image/*" multiple style="display:none" onchange="agUpload(this)"><span style="font-size:30px;line-height:1">+</span></label>`;
  const c=$('agCount');if(c)c.textContent='('+AG.length+')';}
 function agRemove(i){AG.splice(i,1);agGrid();}
@@ -1741,10 +1744,10 @@ async function agSave(id){const btn=$('agSaveBtn');if(btn){btn.disabled=true;btn
  }finally{if(btn){btn.disabled=false;btn.style.opacity='';}}}
 function apRender(){const w=$('apWrap');if(!w)return;const t=TP.t;const cur=t.photo||t.chat_avatar_url||'';
  w.innerHTML=`<div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
-   <div style="width:74px;height:74px;border-radius:20px;overflow:hidden;background:var(--panel2) center/cover no-repeat;${cur?`background-image:url('${esc(cur)}');`:''}display:grid;place-items:center">${cur?'':'<span class="mut" style="font-size:11px">None</span>'}</div>
+   <div style="width:74px;height:74px;border-radius:20px;overflow:hidden;background:var(--panel2) center/cover no-repeat;${cur?`background-image:url('${cssUrl(cur)}');`:''}display:grid;place-items:center">${cur?'':'<span class="mut" style="font-size:11px">None</span>'}</div>
    <div style="display:flex;gap:8px;flex-wrap:wrap">
-     <label class="btn w" style="cursor:pointer">${cur?'Replace':'Add'} photo<input type="file" accept="image/*" style="display:none" onchange="apUpload(this,'${t.id}')"></label>
-     ${cur?`<button class="btn r" onclick="apClear('${t.id}')">Remove</button>`:''}
+     <label class="btn w" style="cursor:pointer">${cur?'Replace':'Add'} photo<input type="file" accept="image/*" style="display:none" onchange="apUpload(this,${jsq(t.id)})"></label>
+     ${cur?`<button class="btn r" onclick="apClear(${jsq(t.id)})">Remove</button>`:''}
    </div></div>`;}
 async function apUpload(input,id){const f=(input.files||[])[0];if(!f)return;if(!USER||!USER.id){toast('Not signed in');return;}
  toast('Uploading…');
@@ -1765,7 +1768,7 @@ async function pJobs(){loading('Jobs');try{
  if(error)throw error;
  $('main').innerHTML=`<h2>Jobs</h2><div class="subt">${data.length} bookings · live</div>
   <div class="card"><table><thead><tr><th>Job</th><th>Tradie</th><th>Status</th><th>When</th></tr></thead><tbody>
-  ${data.map(b=>`<tr onclick="openJob('${b.id}')" style="cursor:pointer"><td><b>${esc(b.job_title||'Job')}</b></td><td>${esc(names[b.listing_id]||'—')}</td><td>${b.status==='completed'?'<span class="pill g">Completed</span>':b.status==='disputed'?'<span class="pill r">Disputed</span>':'<span class="pill b">'+esc(cap(b.status||''))+'</span>'}</td><td class="mut">${fmtDate(b.slot_start||b.created_at)}</td></tr>`).join('')||'<tr><td colspan=4 class="empty">No jobs yet. A job is created when a customer books a tradie.</td></tr>'}
+  ${data.map(b=>`<tr onclick="openJob(${jsq(b.id)})" style="cursor:pointer"><td><b>${esc(b.job_title||'Job')}</b></td><td>${esc(names[b.listing_id]||'—')}</td><td>${b.status==='completed'?'<span class="pill g">Completed</span>':b.status==='disputed'?'<span class="pill r">Disputed</span>':'<span class="pill b">'+esc(cap(b.status||''))+'</span>'}</td><td class="mut">${fmtDate(b.slot_start||b.created_at)}</td></tr>`).join('')||'<tr><td colspan=4 class="empty">No jobs yet. A job is created when a customer books a tradie.</td></tr>'}
   </tbody></table></div>`;
 }catch(e){$('main').innerHTML='<h2>Jobs</h2>'+errBox(e);}}
 
@@ -1778,11 +1781,11 @@ async function pMoney(){loading('Money');try{
    <div class="kpi"><div class="k">MRR</div><b>$${active*subPrice()}</b></div>
    <div class="kpi"><div class="k">Our cut on jobs</div><b>$0</b><div class="d">paid direct</div></div></div>
   <div class="card"><div class="ch">Subscriptions</div>${(subs.data&&subs.data.length)?`<table><thead><tr><th>Tradie</th><th>Status</th><th>Renews</th><th>Failed</th><th class="right">Action</th></tr></thead><tbody>
-   ${subs.data.map(s=>{const canceled=/cancel/.test(s.status||'');const paused=!!s.hold_until;return `<tr><td><b>${esc(names[s.listing_id]||'—')}</b></td><td>${canceled?'<span class="pill r">Canceled</span>':(paused?'<span class="pill a">Paused</span>':(s.status==='active'?'<span class="pill g">Active</span>':'<span class="pill a">'+esc(cap(s.status||''))+'</span>'))}</td><td class="mut">${fmtDate(s.current_period_end)}</td><td class="mono">${s.failed_attempts||0}</td><td class="right">${canceled?'<span class="mut">—</span>':`${paused?`<button class="btn g" onclick="subResume('${s.id}')">Resume</button>`:`<button class="btn w" onclick="subPause('${s.id}')">Pause</button>`} <button class="btn r" onclick="subCancel('${s.id}','${esc(names[s.listing_id]||'')}')">Cancel</button>`}</td></tr>`;}).join('')}</tbody></table>`:'<div class="empty">No subscriptions yet.</div>'}</div>
+   ${subs.data.map(s=>{const canceled=/cancel/.test(s.status||'');const paused=!!s.hold_until;return `<tr><td><b>${esc(names[s.listing_id]||'—')}</b></td><td>${canceled?'<span class="pill r">Canceled</span>':(paused?'<span class="pill a">Paused</span>':(s.status==='active'?'<span class="pill g">Active</span>':'<span class="pill a">'+esc(cap(s.status||''))+'</span>'))}</td><td class="mut">${fmtDate(s.current_period_end)}</td><td class="mono">${s.failed_attempts||0}</td><td class="right">${canceled?'<span class="mut">—</span>':`${paused?`<button class="btn g" onclick="subResume(${jsq(s.id)})">Resume</button>`:`<button class="btn w" onclick="subPause(${jsq(s.id)})">Pause</button>`} <button class="btn r" onclick="subCancel(${jsq(s.id)},${jsq(names[s.listing_id]||'')})">Cancel</button>`}</td></tr>`;}).join('')}</tbody></table>`:'<div class="empty">No subscriptions yet.</div>'}</div>
   <div class="card"><div class="ch">Job invoices (tracked, paid direct)</div>${(inv.data&&inv.data.length)?`<table><thead><tr><th>Number</th><th>Tradie</th><th>Total</th><th>Status</th><th>When</th></tr></thead><tbody>
-   ${inv.data.map(i=>`<tr onclick="openInvoice('${i.id}')" style="cursor:pointer"><td class="mono">${esc(i.number||'')}</td><td>${esc(names[i.listing_id]||'—')}</td><td class="mono">$${i.total||0}</td><td>${i.status==='paid'?'<span class="pill g">Paid</span>':'<span class="pill a">'+esc(cap(i.status||''))+'</span>'}</td><td class="mut">${fmtDate(i.paid_at||i.created_at)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No invoices yet.</div>'}</div>
+   ${inv.data.map(i=>`<tr onclick="openInvoice(${jsq(i.id)})" style="cursor:pointer"><td class="mono">${esc(i.number||'')}</td><td>${esc(names[i.listing_id]||'—')}</td><td class="mono">$${i.total||0}</td><td>${i.status==='paid'?'<span class="pill g">Paid</span>':'<span class="pill a">'+esc(cap(i.status||''))+'</span>'}</td><td class="mut">${fmtDate(i.paid_at||i.created_at)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No invoices yet.</div>'}</div>
   <div class="card"><div class="ch">Quotes</div>${(quo.data&&quo.data.length)?`<table><thead><tr><th>Quote</th><th>Job</th><th>Tradie</th><th>Total</th><th>Status</th></tr></thead><tbody>
-   ${quo.data.map(q=>`<tr onclick="openQuote('${q.id}')" style="cursor:pointer"><td class="mono">${esc(q.quote_number||'')}</td><td>${esc(q.job_title||'—')}</td><td>${esc(names[q.tradie_listing_id]||'—')}</td><td class="mono">$${q.total_inc_gst||0}</td><td>${esc(q.status||'—')}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No quotes yet.</div>'}</div>`;
+   ${quo.data.map(q=>`<tr onclick="openQuote(${jsq(q.id)})" style="cursor:pointer"><td class="mono">${esc(q.quote_number||'')}</td><td>${esc(q.job_title||'—')}</td><td>${esc(names[q.tradie_listing_id]||'—')}</td><td class="mono">$${q.total_inc_gst||0}</td><td>${esc(q.status||'—')}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No quotes yet.</div>'}</div>`;
 }catch(e){$('main').innerHTML='<h2>Money</h2>'+errBox(e);}}
 
 /* ===== MAP & AREAS (merged) ===== */
@@ -1791,7 +1794,7 @@ function mapTab(k){MAPTAB=k;pMap();}
 function tradeColor(tr){if(!tr)return '#8A8F99';let h=0;for(let i=0;i<tr.length;i++)h=tr.charCodeAt(i)+((h<<5)-h);return `hsl(${((h%360)+360)%360},66%,48%)`;}
 async function pMap(){
  MAP_DATA=null;
- const tab=(k,l)=>`<div class="${MAPTAB===k?'on':''}" onclick="mapTab('${k}')">${l}</div>`;
+ const tab=(k,l)=>`<div class="${MAPTAB===k?'on':''}" onclick="mapTab(${jsq(k)})">${l}</div>`;
  $('main').innerHTML=`<h2>Map &amp; areas</h2><div class="subt">Tradie locations and area caps in one place</div><div class="tabs">${tab('map','Map')}${tab('caps','Area caps')}</div><div id="ma_body"></div>`;
  if(MAPTAB==='caps')return renderCaps();
  await drawMapView();
@@ -1828,7 +1831,7 @@ async function drawMapView(){
   shown.forEach(t=>{const col=tradeColor(t.trade);const dim=t.status!=='approved';const icon=L.divIcon({className:'',html:`<div title="${esc(t.trade||'')}" style="width:24px;height:24px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${col};opacity:${dim?.55:1};border:2.5px solid #fff;box-shadow:0 3px 8px rgba(0,0,0,.4);display:grid;place-items:center"><span style="transform:rotate(45deg);font-size:10px;font-weight:800;color:#fff">${esc(((t.trade||'?')[0]||'?').toUpperCase())}</span></div>`,iconSize:[24,24],iconAnchor:[12,22]});const m=L.marker([t.lat,t.lng],{icon}).addTo(window.MAP);m.bindPopup('<b>'+esc(t.name)+'</b><br>'+esc(t.trade||'')+' · '+esc(t.suburb||''));markers[t.id]=m;pts.push([t.lat,t.lng]);});
   if(pts.length)window.MAP.fitBounds(pts,{padding:[40,40],maxZoom:12});
   window.MAPMARKERS=markers;
-  const list=$('maplist');if(list)list.innerHTML=shown.map(t=>`<div onclick="mapFocus('${t.id}',${t.lat},${t.lng})" style="padding:10px 16px;border-top:1px solid var(--line2);cursor:pointer"><div style="display:flex;align-items:center;gap:8px"><span style="width:9px;height:9px;border-radius:50%;background:${tradeColor(t.trade)}"></span><b style="font-size:13px">${esc(t.name)}</b></div><div class="mut" style="font-size:11.5px;margin:2px 0 0 17px">${esc(t.trade||'')} · ${esc(t.suburb||'')}</div></div>`).join('')||'<div class="empty">No tradies match.</div>';
+  const list=$('maplist');if(list)list.innerHTML=shown.map(t=>`<div onclick="mapFocus(${jsq(t.id)},${Number(t.lat)},${Number(t.lng)})" style="padding:10px 16px;border-top:1px solid var(--line2);cursor:pointer"><div style="display:flex;align-items:center;gap:8px"><span style="width:9px;height:9px;border-radius:50%;background:${tradeColor(t.trade)}"></span><b style="font-size:13px">${esc(t.name)}</b></div><div class="mut" style="font-size:11.5px;margin:2px 0 0 17px">${esc(t.trade||'')} · ${esc(t.suburb||'')}</div></div>`).join('')||'<div class="empty">No tradies match.</div>';
   const c=$('ma_count');if(c)c.textContent=shown.length+' shown';
  }catch(e){body.innerHTML=errBox(e);}
 }
@@ -1850,9 +1853,9 @@ async function renderCaps(){
   keys.sort((a,b)=>((stateFor(a)+'|'+groups[a].area+groups[a].trade).localeCompare(stateFor(b)+'|'+groups[b].area+groups[b].trade)));
   const rows=keys.map(key=>{const g=groups[key];const cap=capByKey[key];const max=cap?cap.max_tradies:defCap;const full=g.n>=max;const st=stateFor(key);
     const capNote=cap?'':'<span class="mut" style="font-size:11px"> · default</span>';
-    const btn=cap?`<button class="btn w" onclick="editCap('${cap.id}','${esc(g.area)}','${esc(g.trade)}',${max},'${esc(st)}')">Edit cap</button>`:`<button class="btn w" onclick="editCap('','${esc(g.area)}','${esc(g.trade)}',${defCap},'${esc(st)}')">Set cap</button>`;
+    const btn=cap?`<button class="btn w" onclick="editCap(${jsq(cap.id)},${jsq(g.area)},${jsq(g.trade)},${Number(max)},${jsq(st)})">Edit cap</button>`:`<button class="btn w" onclick="editCap('',${jsq(g.area)},${jsq(g.trade)},${Number(defCap)},${jsq(st)})">Set cap</button>`;
     return `<tr><td>${st?'<span class="pill n">'+st+'</span>':'<span class="mut">—</span>'}</td><td><b>${esc(g.area)}</b></td><td>${esc(g.trade)}</td><td class="mono">${g.n} / ${max}${capNote}</td><td>${full?'<span class="pill r">Full</span>':'<span class="pill g">Open</span>'}</td><td class="right">${btn}</td></tr>`;}).join('')||'<tr><td colspan=6 class="empty">No areas match this filter.</td></tr>';
-  const filter=`<div class="seg" style="margin:0 0 12px;flex-wrap:wrap"><button class="${CAPF.state===''?'on':''}" onclick="capState('')">All (${Object.keys(groups).length})</button>${AU_STATES.filter(s=>stCounts[s]).map(s=>`<button class="${CAPF.state===s?'on':''}" onclick="capState('${s}')">${s} (${stCounts[s]})</button>`).join('')}</div>`;
+  const filter=`<div class="seg" style="margin:0 0 12px;flex-wrap:wrap"><button class="${CAPF.state===''?'on':''}" onclick="capState('')">All (${Object.keys(groups).length})</button>${AU_STATES.filter(s=>stCounts[s]).map(s=>`<button class="${CAPF.state===s?'on':''}" onclick="capState(${jsq(s)})">${s} (${stCounts[s]})</button>`).join('')}</div>`;
   body.innerHTML=`<div class="subt" style="margin:0 0 12px">One row per suburb × trade · caps default to ${defCap} (change in Settings) until you override · filter by state as you scale.</div>${filter}<div class="card"><table><thead><tr><th>State</th><th>Area</th><th>Trade</th><th>Filled</th><th>Status</th><th class="right">Action</th></tr></thead><tbody>${rows}</tbody></table></div>`;
  }catch(e){body.innerHTML=errBox(e);}
 }
@@ -1869,8 +1872,8 @@ async function pFlags(){loading('Flags');try{
  const words=(bw.data||[]).map(w=>(w.word||'').toLowerCase()).filter(Boolean);
  const lowRev=(rev.data||[]).filter(r=>!r.hidden&&(r.rating||0)>0&&(r.rating||0)<=2);
  const flagged=(rev.data||[]).filter(r=>!r.hidden&&r.review_text&&words.some(w=>r.review_text.toLowerCase().includes(w)));
- const expRows=expiring.map(t=>{const st=t.dd<0?['r','Lapsed']:['a','Soon'];return `<tr><td><b class="lnk" onclick="openTradie('${t.id}')">${esc(t.name)}</b><br><span class="mut" style="font-size:12px">${esc(t.suburb||'')}</span></td><td>${fmtDate(t.licence_expiry_date)}</td><td class="mono">${t.dd}d</td><td><span class="pill ${st[0]}">${st[1]}</span></td></tr>`;}).join('')||'<tr><td colspan=4 class="empty">No licences expiring in the next 45 days.</td></tr>';
- const revRow=r=>`<tr><td><b>${esc(r.from_name||'—')}</b><br><span class="mut" style="font-size:12px">${esc(names[r.listing_id]||'')}</span></td><td style="color:var(--star)">${stars(r.rating)}</td><td class="mut" style="max-width:340px">${esc(r.review_text||'')}</td><td class="mut">${ago(r.created_at)}</td><td class="right"><button class="btn r" onclick="hideReview('${r.id}')">Hide</button></td></tr>`;
+ const expRows=expiring.map(t=>{const st=t.dd<0?['r','Lapsed']:['a','Soon'];return `<tr><td><b class="lnk" onclick="openTradie(${jsq(t.id)})">${esc(t.name)}</b><br><span class="mut" style="font-size:12px">${esc(t.suburb||'')}</span></td><td>${fmtDate(t.licence_expiry_date)}</td><td class="mono">${t.dd}d</td><td><span class="pill ${st[0]}">${st[1]}</span></td></tr>`;}).join('')||'<tr><td colspan=4 class="empty">No licences expiring in the next 45 days.</td></tr>';
+ const revRow=r=>`<tr><td><b>${esc(r.from_name||'—')}</b><br><span class="mut" style="font-size:12px">${esc(names[r.listing_id]||'')}</span></td><td style="color:var(--star)">${stars(r.rating)}</td><td class="mut" style="max-width:340px">${esc(r.review_text||'')}</td><td class="mut">${ago(r.created_at)}</td><td class="right"><button class="btn r" onclick="hideReview(${jsq(r.id)})">Hide</button></td></tr>`;
  const lowRows=lowRev.map(revRow).join('')||'<tr><td colspan=5 class="empty">No low-rated reviews.</td></tr>';
  const flagRows=flagged.map(revRow).join('')||'<tr><td colspan=5 class="empty">No reviews contain banned words.</td></tr>';
  $('main').innerHTML=`<h2>Flags</h2><div class="subt">Things that need a look: licences about to lapse and reviews that tripped a rule</div>
@@ -1891,7 +1894,7 @@ async function pPolicies(){loading('Policies');try{
  const cc={};(cons.data||[]).forEach(c=>{const k=(c.doc_key||'')+'|'+(c.version||'');cc[k]=(cc[k]||0)+1;});
  $('main').innerHTML=`<div style="display:flex;align-items:flex-start"><div><h2>Policies</h2><div class="subt">Versioned documents · publishing a version makes it current and re-prompts consent</div></div><div style="margin-left:auto;display:flex;gap:8px"><button class="btn w" onclick="policyPack('homeowner')">Homeowner pack</button><button class="btn w" onclick="policyPack('tradie')">Tradie pack</button></div></div>
   <div class="card"><table><thead><tr><th>Document</th><th>Version</th><th>Applies to</th><th>Consents</th><th>Current</th><th class="right">Action</th></tr></thead><tbody>
-  ${data.map(p=>{const n=cc[(p.doc_key||'')+'|'+(p.version||'')]||0;return `<tr><td><b>${esc(p.doc_key||'')}</b>${p.requires_consent?' <span class="pill a">consent</span>':''}${p.summary?'<br><span class="mut" style="font-size:12px">'+esc(p.summary)+'</span>':''}</td><td>${esc(p.version||'')}<br><span class="mut" style="font-size:11px">${fmtDate(p.effective_at)}</span></td><td>${esc(p.applies_to||'all')}</td><td class="mono">${n}</td><td>${p.is_current?'<span class="pill g">Current</span>':'<span class="pill n">—</span>'}</td><td class="right"><button class="btn w" onclick="editPolicy('${esc(p.doc_key||'')}','${esc(p.version||'')}')">Edit</button> ${p.is_current?'<span class="mut">live</span>':`<button class="btn g" onclick="publishPolicy('${esc(p.doc_key||'')}','${esc(p.version||'')}')">Publish</button>`}</td></tr>`;}).join('')||'<tr><td colspan=6 class="empty">No policies.</td></tr>'}
+  ${data.map(p=>{const n=cc[(p.doc_key||'')+'|'+(p.version||'')]||0;return `<tr><td><b>${esc(p.doc_key||'')}</b>${p.requires_consent?' <span class="pill a">consent</span>':''}${p.summary?'<br><span class="mut" style="font-size:12px">'+esc(p.summary)+'</span>':''}</td><td>${esc(p.version||'')}<br><span class="mut" style="font-size:11px">${fmtDate(p.effective_at)}</span></td><td>${esc(p.applies_to||'all')}</td><td class="mono">${n}</td><td>${p.is_current?'<span class="pill g">Current</span>':'<span class="pill n">—</span>'}</td><td class="right"><button class="btn w" onclick="editPolicy(${jsq(p.doc_key||'')},${jsq(p.version||'')})">Edit</button> ${p.is_current?'<span class="mut">live</span>':`<button class="btn g" onclick="publishPolicy(${jsq(p.doc_key||'')},${jsq(p.version||'')})">Publish</button>`}</td></tr>`;}).join('')||'<tr><td colspan=6 class="empty">No policies.</td></tr>'}
   </tbody></table></div>`;
 }catch(e){$('main').innerHTML='<h2>Policies</h2>'+errBox(e);}}
 async function policyPack(aud){
@@ -1913,7 +1916,7 @@ async function editPolicy(doc,ver){
   <label style="display:block;margin-top:12px">Summary<textarea id="pol_sum" style="min-height:120px">${esc(pp.summary||'')}</textarea></label>
   <label style="display:block;margin-top:10px">Applies to<select id="pol_app"><option value="all" ${pp.applies_to==='all'||!pp.applies_to?'selected':''}>all</option><option value="tradie" ${pp.applies_to==='tradie'?'selected':''}>tradie</option><option value="customer" ${pp.applies_to==='customer'?'selected':''}>customer</option></select></label>
   <label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;font-weight:500"><input type="checkbox" id="pol_rc" ${pp.requires_consent?'checked':''} style="width:auto"> Requires consent (users must re-agree)</label>
-  <div class="mf"><button class="btn w" onclick="closeM()">Cancel</button><button class="btn g" onclick="savePolicy('${esc(doc)}','${esc(ver)}')">Save changes</button></div>`,true);
+  <div class="mf"><button class="btn w" onclick="closeM()">Cancel</button><button class="btn g" onclick="savePolicy(${jsq(doc)},${jsq(ver)})">Save changes</button></div>`,true);
  setTimeout(()=>{const e=$('pol_sum');if(e)e.focus();},60);}
 async function savePolicy(doc,ver){
  const summary=val('pol_sum'),applies=val('pol_app'),rc=$('pol_rc')&&$('pol_rc').checked;
@@ -1921,7 +1924,7 @@ async function savePolicy(doc,ver){
  if(error){toast(error.message);return;}
  await audit('policy_edited','policy',doc+' '+ver,'summary/applies/consent updated');
  modal(`<h3>Policy saved</h3><p style="color:var(--mut);font-size:13px;margin-top:6px"><b>${esc(doc)} ${esc(ver)}</b> was updated. Do you want to notify affected users about this change?</p>
-  <div class="mf"><button class="btn w" onclick="closeM();pPolicies()">Not now</button><button class="btn g" onclick="notifyPolicy('${esc(doc)}','${esc(ver)}','${esc(applies)}')">Notify users</button></div>`);}
+  <div class="mf"><button class="btn w" onclick="closeM();pPolicies()">Not now</button><button class="btn g" onclick="notifyPolicy(${jsq(doc)},${jsq(ver)},${jsq(applies)})">Notify users</button></div>`);}
 async function notifyPolicy(doc,ver,applies){
  let q=sb.from('profiles').select('id');if(applies&&applies!=='all')q=q.eq('role',applies);
  const {data:us,error}=await q;if(error){toast(error.message);return;}
@@ -1937,7 +1940,7 @@ async function openUser(id){navOn('cust');loading('Customer');try{
   sb.from('bookings').select('id,job_title,status,slot_start,listing_id,created_at').eq('customer_id',id).order('created_at',{ascending:false}).limit(20)]);
  if(error)throw error;const names=await listingNames();
  $('main').innerHTML=`${backLink('cust','Customers')}
-  <div class="phead"><div class="pt"><h2>${esc(u.name||'—')}</h2>${u.suspended?'<span class="pill r">Suspended</span>':'<span class="pill g">Active</span>'}</div><div class="pa">${u.suspended?`<button class="btn g" onclick="unsuspendUser('${u.id}')">Unsuspend</button>`:`<button class="btn w" onclick="suspendUser('${u.id}','${esc(u.name||'')}')">Suspend</button>`}<button class="btn r" onclick="delCustomer('${u.id}','${esc(u.name||u.email||'this customer')}')">Delete</button></div></div>
+  <div class="phead"><div class="pt"><h2>${esc(u.name||'—')}</h2>${u.suspended?'<span class="pill r">Suspended</span>':'<span class="pill g">Active</span>'}</div><div class="pa">${u.suspended?`<button class="btn g" onclick="unsuspendUser(${jsq(u.id)})">Unsuspend</button>`:`<button class="btn w" onclick="suspendUser(${jsq(u.id)},${jsq(u.name||'')})">Suspend</button>`}<button class="btn r" onclick="delCustomer(${jsq(u.id)},${jsq(u.name||u.email||'this customer')})">Delete</button></div></div>
   <div class="subt">${esc(u.email||'')} · ${esc(u.phone||'')} · ${esc(u.suburb||'')} ${esc(u.postcode||'')} ${esc(u.state||'')}</div>
   <div class="kpis"><div class="kpi"><div class="k">Jobs booked</div><b>${(bk.data||[]).length}</b></div>
    <div class="kpi"><div class="k">Joined</div><b style="font-size:16px">${fmtDate(u.created_at)}</b></div>
@@ -2008,7 +2011,7 @@ function editTradieForm(){const t=TP.t;const svcText=(Array.isArray(t.priced_ser
   </div>
   <div style="position:sticky;top:0"><div class="fl" style="margin-bottom:7px">Live preview</div><div id="eprev"></div></div>
  </div>
- <div class="mf"><button class="btn w" onclick="closeM()">Cancel</button><button class="btn g" onclick="saveTradieProfile('${t.id}')">Save changes</button></div>`,'xwide');
+ <div class="mf"><button class="btn w" onclick="closeM()">Cancel</button><button class="btn g" onclick="saveTradieProfile(${jsq(t.id)})">Save changes</button></div>`,'xwide');
  epreview();}
 function epreview(){const el=$('eprev');if(!el)return;const t=TP.t||{};
  const name=val('e_name')||'Business name',trade=val('e_trade')||'Trade',sub=val('e_suburb'),rate=val('e_rate'),call=val('e_call'),about=val('e_desc');
