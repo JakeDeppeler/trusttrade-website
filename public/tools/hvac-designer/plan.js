@@ -1051,10 +1051,21 @@ export class Plan {
       pick(0, []);
       take = best?.chosen ?? [];
     }
+    // Ducts drawn by hand: the engine says which spigot each is on, so one marked to stay keeps its own when its BDO
+    // moves (Jake, 27 Dec 2026: "when you move the BDO around it moves it all around").
+    if (n && sup.every((o) => o.r.spigotAt)) {
+      const left = slots.map((_, k) => k);
+      take = sup.map((o) => {
+        const y = toL(o.r.spigotAt).y;
+        let bi = 0;
+        left.forEach((k, i) => { if (Math.abs(slots[k].base.y - y) < Math.abs(slots[left[bi]].base.y - y)) bi = i; });
+        return left.splice(bi, 1)[0];
+      });
+    }
     const supply = sup.map((o, k) => {
       const sl = slots[take[k]], w = Math.min(ductWidth(o.r.sizeMM, x.s), slotW(sl));
       const len = Math.max(w * 0.55, 4), endL = { x: sl.base.x + sl.dir.x * len, y: sl.base.y + sl.dir.y * len };
-      return { ri: o.ri, w, len, baseL: sl.base, dirL: sl.dir, end: toS(endL), dir: dirS(sl.dir) };
+      return { ri: o.ri, w, len, baseL: sl.base, dirL: sl.dir, end: toS(endL), dir: dirS(sl.dir), held: !!l.spigotsHeld && !!o.r.spigotAt };
     });
     const used = new Set(take.slice(0, n));
     const spare = slots.map((sl, k) => ({ sl, k })).filter(({ k }) => !used.has(k)).map(({ sl }) => {
@@ -1087,6 +1098,12 @@ export class Plan {
       if (sp.capped) {
         // No duct on it yet: an end cap, so it reads as a spigot waiting for its duct.
         g.beginPath(); g.rect(sp.len - 1.5, -sp.w / 2 - 1, 3, sp.w + 2); g.fillStyle = '#3A4048'; g.fill();
+      }
+      if (sp.held) {
+        // Its duct is marked to stay on it: a pin.
+        const pr = Math.max(1.8, Math.min(sp.w * 0.2, 3.4));
+        g.beginPath(); g.arc(sp.len * 0.3, 0, pr, 0, Math.PI * 2); g.fillStyle = '#0C0E10'; g.fill();
+        g.strokeStyle = '#fff'; g.lineWidth = 0.9; g.stroke();
       }
       g.restore();
     };
@@ -2115,7 +2132,12 @@ export class Plan {
       if (this.data.view.rooms.some((r) => (r.conditioned || this.data.addMode === 'dropper') && pointInPolygon(w, r.polygon))) { this.on.add?.(w); return; }
     }
     if (this.data?.interactive === false) { this.on.tapRoom?.(this.x && this.x.world(q)); return; }
-    this.on.select?.(this.hit(q));
+    // A second tap on the same spot straight after the first: a double-click (the first went out as a tap already).
+    // Told as one when the page takes it; a plain tap again when it doesn't.
+    const h = this.hit(q), now = performance.now(), was = this.lastTap;
+    this.lastTap = { t: now, q };
+    if (was && now - was.t < 400 && Math.hypot(q.x - was.q.x, q.y - was.q.y) < 10 && this.on.double?.(h, this.x && this.x.world(q))) { this.lastTap = null; return; }
+    this.on.select?.(h);
   }
 }
 

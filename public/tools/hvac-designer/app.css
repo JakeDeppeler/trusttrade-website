@@ -666,7 +666,11 @@ details.more > summary::-webkit-details-marker { display: none; }
 details.more > summary svg { width: 16px; height: 16px; color: var(--muted); transition: transform .25s var(--ease); }
 details.more[open] > summary svg { transform: rotate(90deg); }
 .card.is details.more > summary { font-weight: 500; font-size: 13px; color: var(--muted); }
-.card.is details#opts > summary { font-weight: 600; font-size: 14px; color: var(--ink); }
+.card.is details#opts > summary, .card.is details#flexd > summary { font-weight: 600; font-size: 14px; color: var(--ink); }
+.card.is details#flexd > summary { gap: 10px; }
+/* The vents on a BDO, on its card: a row each (its room, its duct's size, its air). */
+.lvents { display: block; }
+.lvent.leg { grid-template-columns: minmax(0, 1fr) 52px 74px; }
 .ifoot { flex: none; padding: 14px 16px; background: rgba(245,246,248,.9); border-top: 1px solid rgba(14,17,22,.06); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .ifoot > span { display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }
 .ifoot small { font-size: 11.5px; color: #6B7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -898,3 +902,95 @@ details.more > summary .lsum svg { margin: 0; }
 .portalq span { font-size: 12px; color: var(--muted); line-height: 1.4; }
 .portalq .btn { margin-top: 6px; width: 100%; justify-content: center; }
 .jobisl span.back { color: var(--muted); font-weight: 600; }
+
+/* ── Air & pipes side panel (Jake, 26 Dec 2026: "super simple and clean, only show the information needed"; 27 Dec:
+   "clean, super easy to read and doesn't look cheap"): a name, its two or three figures as tiles, then the controls
+   under small labels. Choices are chips, the one that's on in black — the look of the Rooms and Equipment steps. ── */
+.panel .card.is.s { gap: 12px; padding: 16px 20px 20px; }
+.card.is.s .shead { display: flex; flex-direction: column; gap: 4px; }
+.card.is.s h2 { font-size: 22px; font-weight: 600; letter-spacing: -.025em; line-height: 1.15; }
+.sfacts { font: 400 14px var(--sans); color: var(--muted); line-height: 1.45; }
+.figs { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.figs.n1 { grid-template-columns: minmax(0, 1fr); }
+.figs.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.figs > div { background: var(--tile); border-radius: 14px; padding: 11px 12px 10px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.figs span { font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.figs b { font: 600 22px/1.1 var(--head); letter-spacing: -.03em; color: var(--ink); white-space: nowrap; }
+.figs b { overflow: hidden; text-overflow: ellipsis; }
+.figs b.sm { font-size: 16px; line-height: 1.5; letter-spacing: -.02em; }
+.figs b i { font: 500 12px var(--sans); color: var(--muted); letter-spacing: 0; margin-left: 3px; }
+.figs small { font-size: 12px; color: var(--muted); line-height: 1.25; }
+.figs > div.warn { background: var(--accent-soft); }
+.figs > div.warn b, .figs > div.warn small { color: var(--accent-deep); }
+.figs > div.bad { background: var(--danger-bg); }
+.figs > div.bad b, .figs > div.bad small { color: var(--danger); }
+.figs > div.bad b i, .figs > div.warn b i { color: inherit; opacity: .75; }
+.slabel { font: 500 13px var(--sans); color: var(--body); margin: 8px 0 -4px; }
+.srow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.srow .slabel { margin: 0; }
+/* Choices: chips, the one that's on in black. */
+.card.is.s .seg:not(.mini) { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 6px; padding: 0; background: none; border-radius: 0; }
+.card.is.s .seg.grid4:not(.mini) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.card.is.s .seg:not(.mini) > button { height: 46px; min-height: 46px; padding: 0 4px; border-radius: 12px; background: var(--tile); box-shadow: inset 0 0 0 1px rgba(14,17,22,.05);
+  font: 500 14px/1.15 var(--sans); color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; white-space: nowrap; }
+.card.is.s .seg:not(.mini) > button:not(.on):not(:disabled):hover { background: #fff; box-shadow: var(--ring), 0 8px 18px -10px rgba(14,17,22,.35); }
+.card.is.s .seg:not(.mini) > button.on { background: var(--ink); color: var(--ink-on); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 6px 14px -8px rgba(14,17,22,.5); }
+.card.is.s .seg:not(.mini) > button.auto { color: var(--ink); box-shadow: inset 0 0 0 1px rgba(14,17,22,.05); }
+.card.is.s .seg > button small { font: 500 11.5px var(--sans); color: var(--muted); }
+.card.is.s .seg > button.on small { color: rgba(255,255,255,.72); }
+.seg.mini { padding: 3px; border-radius: 10px; }
+.seg.mini button { height: 28px; padding: 0 10px; font-size: 12.5px; border-radius: 8px; }
+/* A room's zone: every zone as a chip in its colour. */
+.zchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.zchips button { height: 40px; min-width: 40px; padding: 0 6px; border: 0; border-radius: 12px; background: var(--tile); box-shadow: inset 0 0 0 1px rgba(14,17,22,.05); font: 600 14px var(--sans); color: var(--ink);
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.zchips button:not(.wide)::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--zc); }
+.zchips button:not(.on):hover { background: #fff; box-shadow: var(--ring), 0 8px 18px -10px rgba(14,17,22,.35); }
+.zchips button.on { background: var(--ink); color: #fff; box-shadow: none; }
+.zchips button.wide { padding: 0 14px; font-weight: 500; }
+.zchips .brk { flex-basis: 100%; height: 0; }
+/* Buttons and pickers, the chips' size and corners. */
+.card.is.s .rowbtns { gap: 8px; margin-top: 2px; }
+.card.is.s .rowbtns:empty { display: none; }
+.card.is.s .rowbtns .btn2 { height: 40px; padding: 0 14px; font-size: 14px; border-radius: 12px; }
+.sselect { width: 100%; height: 46px; border: 0; border-radius: 12px; background: var(--tile) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235B6170' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center;
+  box-shadow: inset 0 0 0 1px rgba(14,17,22,.05); font: 500 14px var(--sans); color: var(--ink); padding: 0 36px 0 13px; appearance: none; -webkit-appearance: none; }
+.sselect:focus { outline: 2px solid rgba(14,17,22,.14); }
+.card.is.s .lnote { font-size: 13px; line-height: 1.45; }
+.card.is.s .lnote .link.inline { font-weight: 500; }
+/* Rows that open something (a BDO's vents, a room's vents): one soft block, a chevron on each. */
+.card.is.s .lvents { background: var(--tile); border-radius: 14px; padding: 2px 12px; box-shadow: inset 0 0 0 1px rgba(14,17,22,.04); }
+.card.is.s .lvent, .card.is.s .lvent.leg { grid-template-columns: minmax(0, 1fr) auto auto 14px; gap: 12px; background: none; border-radius: 0; padding: 12px 0; font-size: 14px; font-weight: 500; border-bottom: 1px solid rgba(14,17,22,.07); }
+.card.is.s .lvent + .lvent { margin-top: 0; }
+.card.is.s .lvent:last-child { border-bottom: 0; }
+.card.is.s .lvent:hover { background: none; }
+.card.is.s .lvent:hover span { text-decoration: underline; }
+.card.is.s .lvent b { font: 400 13.5px var(--sans); color: var(--body); }
+.card.is.s .lvent b.bad { color: var(--danger); font-weight: 600; }
+.card.is.s .lvent svg { width: 14px; height: 14px; color: var(--faint); }
+/* The whole home: every room in one list. */
+.lcols.plain, .lrow.plain { grid-template-columns: 26px minmax(0, 1fr) 86px 34px; gap: 10px; }
+.lcols.plain { text-transform: none; letter-spacing: 0; font: 500 12px var(--sans); color: var(--muted); border-bottom: 0; padding-bottom: 2px; }
+.lrow.plain { padding: 12px 0; }
+.lrow.plain:last-child { border-bottom: 0; }
+.lrow.plain .nm { font-size: 15px; }
+.lrow.plain > b { font: 500 14px var(--sans); letter-spacing: 0; }
+.lrow.plain > b i { color: var(--faint); font-weight: 400; }
+.lrow.plain > b.low { color: var(--accent-deep); font-weight: 600; }
+.lrow.plain > b.bad { font-weight: 600; }
+.lrow.plain .zb { width: 26px; height: 26px; border-radius: 8px; font-size: 12.5px; }
+.card.is.s details.more > summary { padding: 12px 0 0; font-size: 14px; }
+.card.is.s .zr { font-size: 15px; color: var(--ink); padding: 12px 0; border-bottom: 1px solid rgba(14,17,22,.06); cursor: pointer; }
+.card.is.s .zr:last-child { border-bottom: 0; }
+.card.is.s .zr b { font: 500 14px var(--sans); }
+.card.is.s .zr:hover > span { text-decoration: underline; }
+.card.is.s .hrow b, .card.is.s .hrow em { font-family: var(--sans); }
+.ipanel .lback { font-size: 14px; }
+.ifoot small { font-size: 12.5px; }
+.ifoot b { font-size: 16px; }
+/* Options: one setting a row, the name on the left and what it's set to on the right. */
+.card.is.s .rowpick { padding: 12px 0; border-top: 1px solid rgba(14,17,22,.06); }
+.card.is.s .rowpick:first-child { border-top: 0; }
+.card.is.s .rowpick label { font-size: 14.5px; color: var(--ink); }
+.card.is.s .rowpick select { font: 500 14px var(--sans); color: var(--body); padding: 4px 20px 4px 4px; appearance: none; -webkit-appearance: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238A909B' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 2px center; }

@@ -1,13 +1,13 @@
 // Trust Trade Pro — the HVAC Designer in the browser. The same five steps as the app (House · Capture · Check · Design ·
 // Send) on the app's own engine (engine.wasm, run in a worker): the same loads, zones, ducts, checks and materials.
 
-import { call as engineCall, latest } from './engine.js?v=67ed6a5-202611282103';
-import { jobCalls, isMixed as mixedJob, ductedPart, ductedPartOf, splitSet, withSplitRooms, defaultRange, isDuctedB, activeSys, swapSystems, isVrfB, sharesVrf, pickVrf } from './systems.js?v=67ed6a5-202611282103';
-import * as store from './store.js?v=67ed6a5-202611282103';
-import * as portalLink from './portal.js?v=67ed6a5-202611282103';
+import { call as engineCall, latest } from './engine.js?v=ab9b0c7-202612291557';
+import { jobCalls, isMixed as mixedJob, ductedPart, ductedPartOf, splitSet, withSplitRooms, defaultRange, isDuctedB, activeSys, swapSystems, isVrfB, sharesVrf, pickVrf } from './systems.js?v=ab9b0c7-202612291557';
+import * as store from './store.js?v=ab9b0c7-202612291557';
+import * as portalLink from './portal.js?v=ab9b0c7-202612291557';
 const { portal } = portalLink;
-import { Plan, inkImage, zoneColour, ductColour, splitColour, T, pointInPolygon, SIDE_STYLES, movesOnly, wheelMoves, ZOOM_MAX } from './plan.js?v=67ed6a5-202611282103';
-import { RoomEditor, metres, signedArea, onLine } from './roomeditor.js?v=67ed6a5-202611282103';
+import { Plan, inkImage, zoneColour, ductColour, splitColour, T, pointInPolygon, SIDE_STYLES, movesOnly, wheelMoves, ZOOM_MAX } from './plan.js?v=ab9b0c7-202612291557';
+import { RoomEditor, metres, signedArea, onLine } from './roomeditor.js?v=ab9b0c7-202612291557';
 
 /// Every engine call: a two-system job's go with the part they're about (systems.js).
 const call = jobCalls(engineCall);
@@ -2302,14 +2302,6 @@ function shapeWord(r) {
   return square ? `${n} corners, square walls` : `${n} corners, angled walls`;
 }
 
-/// A ring that fills to a share (the mock's gauge beside a title): green at 85% or more, amber under, grey with none.
-function ring(share, tone) {
-  const pct = Math.max(0, Math.min(share ?? 0, 1.2)), c = 2 * Math.PI * 22;
-  const col = tone ?? (share == null ? '#C6CBD3' : share >= 0.85 ? '#0FA37A' : '#F59E0B');
-  return `<svg class="ring" width="56" height="56" viewBox="0 0 56 56" role="img" aria-label="${Math.round((share ?? 0) * 100)}%"><circle cx="28" cy="28" r="22" fill="none" stroke="#EEF0F3" stroke-width="6"/>
-    <circle cx="28" cy="28" r="22" fill="none" stroke="${col}" stroke-width="6" stroke-linecap="round" stroke-dasharray="${(Math.min(pct, 1) * c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 28 28)"/>
-    <text x="28" y="32" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0E1116" font-family="Geist, sans-serif">${share == null ? '—' : Math.round(share * 100) + '%'}</text></svg>`;
-}
 /// The top of a picked thing's card, as the mock has it: a small label and the close, then the ring, the name, a line
 /// under it and a line of figures.
 function cardHead(close, eyebrow, title, sub, mono = '', gauge = '') {
@@ -2734,7 +2726,8 @@ function renderDesign(c) {
     penDraft: penDraft(),
     handBends: handBends(),
     handlers: {
-      select: (item) => select(item),
+      select: (item) => planTap(item),
+      double: (item, pos) => doubleTap(item, pos),
       pen: (h) => penTap(h),
       pick: (id) => pickForBox(id),
       add: (pos) => (isLineMode() ? addLinePoint(pos) : app.addMode === 'dropper' ? addDropper(pos) : addVent(pos)),
@@ -2785,9 +2778,9 @@ async function mount3D(c) {
   app.h3d?.destroy(); app.h3d = null;
   const host = $('#h3d', c);
   if (!host || !app.three) return;
-  H3D ??= (await import('./house3d.js?v=67ed6a5-202611282103')).House3D;
+  H3D ??= (await import('./house3d.js?v=ab9b0c7-202612291557')).House3D;
   if (!host.isConnected) return;
-  app.h3d = new H3D(host, { select: (item) => select(item), changed: (cam) => { app.cam3d = cam; } }, app.cam3d ?? null);
+  app.h3d = new H3D(host, { select: (item) => planTap(item), changed: (cam) => { app.cam3d = cam; } }, app.cam3d ?? null);
   app.h3d.set({ view: app.view, layout: app.layout, air: app.air, selection: app.selection, heat: !!app.heat3d, sound: app.layers.sound !== false, airOn: true });
 }
 
@@ -2807,7 +2800,7 @@ async function openCustomer3D() {
     <div class="c3-stage" id="c3-stage"></div>
     <div class="c3-card" id="c3-card"></div>`;
   document.body.append(o);
-  H3D ??= (await import('./house3d.js?v=67ed6a5-202611282103')).House3D;
+  H3D ??= (await import('./house3d.js?v=ab9b0c7-202612291557')).House3D;
   let layout = all, pick = null, mode = 'all', heat = false, only = null;
   const u = ductedView().totals.unit, vents = all.outlets.filter((x) => !x.dropper && !x.spill).length;
   const card = () => {
@@ -2880,6 +2873,20 @@ function layersMenu(anchor) {
   setTimeout(() => document.addEventListener('pointerdown', function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener('pointerdown', off); render(); } }), 0);
 }
 
+/// A tap on the plan. On a part (a vent, a duct, a BDO, the fan coil, a head): it's picked. On bare floor with a part
+/// picked: nothing's picked and the panel is the whole home again (Jake, 27 Dec 2026: "if we are not clicked on
+/// anything it should go to show the overall house"); the same for a second tap on the room that's open. Bare floor
+/// with nothing picked, or with another room open, opens that room.
+function planTap(item) {
+  const s = app.selection;
+  if (item?.kind === 'room' && s && !app.joining) {
+    // A double-click's second tap on the room it just opened leaves it open.
+    const just = app.prevSel && performance.now() - app.prevSel.at < 500;
+    if (s.kind !== 'room' || (s.id === item.id && !just)) item = null;
+  }
+  select(item);
+}
+
 function select(item) {
   if (item?.kind === 'zoneCard') return;                     // a zone card's only moved
   // A bend on the picked duct: picked (to take it out), the duct stays picked.
@@ -2898,18 +2905,49 @@ function select(item) {
     else render();
     return;
   }
-  // A duct picked, then a BDO tapped: the duct comes off that BDO (the BDO it's on already is just picked).
+  // A vent or its duct picked, then a BDO tapped: the vent goes on that BDO. The duct into a BDO picked, then another
+  // BDO tapped: it comes off that one. (The BDO it's on already is just picked.)
   if (item?.kind === 'box' && !app.addMode && !app.three) {
-    const key = ductKey(app.selection);
+    const s = app.selection;
+    if (s?.kind === 'outlet' && app.layout?.outlets.some((o) => o.id === s.id && !o.spill && !o.dropper) && refeedable('outlet:' + s.id, item.id)) { putOnBox(s.id, item.id); return; }
+    const key = ductKey(s);
     if (key && refeedable(key, item.id)) { refeed(key, item.id); return; }
   }
   if (item?.kind === 'dropTop' || item?.kind === 'dropFoot') item = { kind: 'dropper', id: item.id };
+  // What was picked before, and when: a double-click's first tap picks the room, and `doubleTap` wants the one before.
+  if (item?.kind !== app.selection?.kind || item?.id !== app.selection?.id) app.prevSel = { sel: app.selection, at: performance.now() };
   app.selection = item;
   if (item) app.addingUnit = false;
   app.plan?.set({ selection: item, handBends: handBends() });
   app.h3d?.set({ selection: item });
   // A split's heads: a split job's, or system B's on a two-system job (its own panel, not the ducts').
   if (isSplit() || (isMixed() && sysView() === 'B' && !ductedB())) renderSplitInspector(); else renderInspector();
+}
+
+/// A double-click on the plan with a room picked (Jake, 27 Dec 2026: "double click to add to a zone"). On another room
+/// (or a vent or duct in it): that room goes on the picked room's zone. On a zone's card: the picked room goes on that
+/// zone. The picked room stays picked, so the next one can be added the same way. False when there's nothing to do,
+/// and the plan treats it as a plain tap.
+function doubleTap(item, pos) {
+  const l = app.layout, v = ductedView();
+  if (!l || app.addMode || app.three || app.joining) return false;
+  const roomOf = (s) => (s?.kind === 'room' ? s.id : s?.kind === 'outlet' && !s.duct ? l.outlets.find((o) => o.id === s.id)?.roomId : null);
+  // What was picked before the double-click's own first tap (which picked whatever's under it).
+  const before = app.prevSel && performance.now() - app.prevSel.at < 900 ? app.prevSel.sel : app.selection;
+  const a = v.rooms.find((x) => x.id === roomOf(before));
+  if (!a) return false;
+  const done = (ok, said) => { if (!ok) return; app.prevSel = null; app.selection = { kind: 'room', id: a.id }; render(); toast(said); };
+  if (item?.kind === 'zoneCard') {
+    if (a.zone === item.id) return false;
+    edit('setZone', { room: a.id, zone: item.id }).then((ok) => done(ok, `${a.name} is on zone ${item.id} now. Back undoes it.`));
+    return true;
+  }
+  if (item && !['room', 'outlet', 'feed'].includes(item.kind)) return false;
+  const r = v.rooms.find((x) => (item?.kind === 'room' ? x.id === item.id : pos && x.polygon?.length >= 3 && pointInPolygon(pos, x.polygon)));
+  if (!r || r.id === a.id || !r.conditioned || r.designerType === 'none') return false;
+  if (r.zone != null && r.zone === a.zone) { done(true, `${r.name} is on ${a.name}'s zone already.`); return true; }
+  edit('joinRooms', { a: a.id, b: r.id }).then((ok) => done(ok, `${r.name} is on ${a.name}'s zone now. Back undoes it.`));
+  return true;
 }
 
 /// What a picked duct feeds, as the engine's `refeed` names it: a vent ("outlet:<id>") or a BDO ("box:<bid>"). Null
@@ -2944,6 +2982,18 @@ async function refeed(key, bid) {
   }
   render();
   toast(l.handDrawn && !hand ? 'Now off that BDO. The ducts are drawn by hand from here: the router\'s off.' : 'Now off that BDO. Back undoes it.');
+}
+
+/// A vent put on a BDO: its card's button, or the vent picked and then the BDO tapped on the plan (Jake, 27 Dec 2026:
+/// "if we want a vent connected with a BDO I should be able to click the vent and put it with the BDO"). The router
+/// re-lays the ducts when it can. When it can't (or the ducts are by hand already), the ducts stay as they lie, drawn
+/// by hand, and only this one moves — and the toast says the router's off.
+async function putOnBox(id, bid) {
+  const hand = app.layout.handDrawn;
+  if (!hand && (await edit('moveOutletToBox', { id, bid }, { quiet: true }))) { toast('On that BDO now. Back undoes it.'); return; }
+  if (!(await edit('refeed', { key: 'outlet:' + id, bid }, { quiet: true }))) { toast('That BDO is full: a BDO takes three ducts at most.'); return; }
+  render();
+  toast(app.layout.handDrawn && !hand ? 'On that BDO now. The ducts are drawn by hand from here: the router\'s off.' : 'On that BDO now. Back undoes it.');
 }
 
 async function addDropper(pos) {
@@ -3268,22 +3318,24 @@ function renderInspector() {
   } else if (s?.kind === 'outlet' && s.duct && l?.runs.some((x) => x.outlet === s.id)) {
     const run = l.runs.find((x) => x.outlet === s.id), o = l.outlets.find((x) => x.id === s.id), r = room(o?.roomId);
     const sp = run.sizeMM && run.lps > 0 ? velocity(run.lps, run.sizeMM) : null, over = o?.open && legOver(run), auto = run.autoMM ?? run.sizeMM;
-    html = `<div class="card is">${cardHead(close, 'Duct · to a vent', `Flex to ${esc(r?.name ?? 'the vent')}`, `Ø${run.sizeMM} · ${fmt(run.length, 1)} m`, `${fmt(run.lps)} L/s`)}
-      <div class="tiles3"><div><span>Size${o?.overridden ? ' · set' : ''}</span><b>Ø${run.sizeMM}</b></div><div class="${over ? 'warn' : ''}"><span>Speed${over ? ' · over' : ''}</span><b>${sp != null ? fmt(sp, 1) : '—'}<i>m/s</i></b></div><div><span>Length</span><b>${fmt(run.length, 1)}<i>m</i></b></div></div>
-      <div class="seg fill"><button data-vsize="0" class="${o?.overridden ? '' : 'on'}" title="Sized for its air: Ø${auto}">Auto</button>${app.options.ventSizes.map((mm) => `<button data-vsize="${mm}" class="${o?.overridden && o.sizeMM === mm ? 'on' : !o?.overridden && mm === auto ? 'auto' : ''}">Ø${mm}</button>`).join('')}</div>
-      <div class="lnote">Drag the duct to bend it where you hold it, or drag a + on it. <b>Tap another BDO</b> to feed it from there.</div>
-      ${bendLine()}
-      <div class="rowbtns"><button class="btn2" id="open-vent">Open its vent</button>${l.handDrawn && run.hand ? '<button class="btn2 danger" id="delrun">Take this duct out</button>' : ''}</div></div>`;
+    html = `<div class="card is s">${simpleHead(`Flex to ${esc(r?.name ?? 'the vent')}`, [fig('Length', fmt(run.length, 1), 'm'), fig('Air', fmt(run.lps), 'L/s'), speedFig(sp, over)])}
+      ${slabel('Size')}
+      <div class="seg fill"><button data-vsize="0" class="${o?.overridden ? '' : 'on'}" >Auto<small>Ø${auto}</small></button>${app.options.ventSizes.map((mm) => `<button data-vsize="${mm}" class="${o?.overridden && o.sizeMM === mm ? 'on' : !o?.overridden && mm === auto ? 'auto' : ''}">Ø${mm}</button>`).join('')}</div>
+      ${moveRow(o, l)}
+      ${holdRow(l, run)}
+      ${actions(bendBtns() + (l.handDrawn && run.hand ? '<button class="btn2 danger" id="delrun">Take this duct out</button>' : ''))}</div>`;
   } else if (s?.kind === 'outlet' && l?.outlets.find((o) => o.id === s.id)) {
     html = '';
   } else if (s?.kind === 'box' && l?.boxes.find((b) => b.bid === s.id)) {
     const b = l.boxes.find((x) => x.bid === s.id), feed = [...l.runs].reverse().find((r) => r.keyBox === b.bid);
-    const fsp = feed?.sizeMM ? velocity(feed.designLps, feed.sizeMM) : null;
-    html = `<div class="card is">${cardHead(close, `BDO · ${b.zone != null ? (b.zone === 0 ? 'always on' : 'zone ' + b.zone) : 'more than one zone'}`, `${b.branches}-way BDO`, `Feeds ${esc(feeds(b))}`,
-        `Ø${b.inletMM} in · ${esc(legList(b))} out${b.pinned ? ' · moved by hand' : ''}`)}
-      ${feed ? `<div class="tiles3"><div><span>Feed${feed.manual ? ' · set' : ''}</span><b>Ø${feed.sizeMM}</b></div><div><span>Speed</span><b>${fsp != null ? fmt(fsp, 1) : '—'}<i>m/s</i></b></div><div><span>Air</span><b>${fmt(feed.designLps)}<i>L/s</i></b></div></div>
-        <div class="seg grid4"><button data-fsize="0" data-bid="${esc(b.bid)}" class="${feed.manual ? '' : 'on'}" title="Sized for its air: Ø${feed.autoMM}">Auto</button>${app.options.ductSizes.filter((mm) => mm <= 450).map((mm) => `<button data-fsize="${mm}" data-bid="${esc(b.bid)}" class="${feed.manual && feed.sizeMM === mm ? 'on' : !feed.manual && mm === feed.autoMM ? 'auto' : ''}">Ø${mm}</button>`).join('')}</div>` : ''}
-      <div class="imono mut" style="font-family:var(--sans);font-size:12px">Drag it to move it, or drag its round knob to turn it: the arms stay put and the ducts follow.${b.zone == null && b.outlets.length > 1 ? ' A damper on each leg.' : ''}</div>
+    const fsp = feed?.sizeMM ? velocity(feed.designLps, feed.sizeMM) : null, flim = app.options.velocityLimits?.[p.site.velocityPref ?? 'standard'];
+    const fover = fsp != null && overSpeed(fsp, flim ? (feed.kind === 'trunk' ? flim.trunk : flim.branch) : null);
+    const legs = (b.outlets ?? []).map((id) => ({ o: l.outlets.find((q) => q.id === id), run: l.runs.find((q) => q.outlet === id) })).filter((x) => x.o);
+    const ventNo = (o) => { const same = l.outlets.filter((q) => q.roomId === o.roomId && !q.spill && !q.dropper); return same.length > 1 ? ` <span class="muted">vent ${same.indexOf(o) + 1}</span>` : ''; };
+    html = `<div class="card is s">${simpleHead(`${b.branches}-way BDO`, feed ? [fig('Air into it', fmt(feed.designLps), 'L/s'), speedFig(fsp, fover)] : [])}
+      ${legs.length ? `<div class="lvents">${legs.map(({ o, run }) => `<button class="lvent leg" data-vent="${o.id}"><span>${esc(room(o.roomId)?.name ?? 'Vent')}${ventNo(o)}</span><b>${run?.sizeMM ? 'Ø' + run.sizeMM : '—'}</b><b>${o.open ? fmt(o.lps) + ' L/s' : 'shut'}</b>${icon('chev')}</button>`).join('')}</div>` : ''}
+      ${feed ? `${slabel('Duct into it')}
+        <div class="seg grid4"><button data-fsize="0" data-bid="${esc(b.bid)}" class="${feed.manual ? '' : 'on'}" >Auto<small>Ø${feed.autoMM}</small></button>${app.options.ductSizes.filter((mm) => mm <= 450).map((mm) => `<button data-fsize="${mm}" data-bid="${esc(b.bid)}" class="${feed.manual && feed.sizeMM === mm ? 'on' : !feed.manual && mm === feed.autoMM ? 'auto' : ''}">Ø${mm}</button>`).join('')}</div>` : ''}
       <div class="rowbtns"><button class="btn2" data-turn="45">Turn left</button><button class="btn2" data-turn="-45">Turn right</button>${app.project.design?.boxTurns?.[b.bid] ? '<button class="btn2" id="unturn">Turn it back</button>' : ''}
         ${String(b.bid).startsWith('H:') ? `<button class="btn2" id="pen-from">${icon('pen').replace('<svg', '<svg width="15" height="15"')} Draw a duct from it</button><button class="btn2 danger" id="delhbox">Take it out</button>` : ''}
         ${!l.handDrawn && b.pinned ? '<button class="btn2" id="unpin">Back where the router had it</button>' : ''}${!l.handDrawn && handBox(b) ? '<button class="btn2" id="unbox">Take it apart</button>' : ''}</div></div>`;
@@ -3292,67 +3344,59 @@ function renderInspector() {
     const len = runs.reduce((sum, x) => sum + x.length, 0);
     const fsp = r.sizeMM ? velocity(r.designLps, r.sizeMM) : null, lim = app.options.velocityLimits?.[p.site.velocityPref ?? 'standard'];
     const cap = lim ? (r.kind === 'trunk' ? lim.trunk : lim.branch) : null, fover = fsp != null && overSpeed(fsp, cap);
-    html = `<div class="card is">${cardHead(close, r.kind === 'trunk' ? 'Duct · trunk' : 'Duct · feed', 'Flex to the BDO', b ? `Into a ${b.branches}-way: ${esc(feeds(b))}` : '', `${fmt(r.designLps)} L/s${cap != null ? ` · limit ${cap} m/s` : ''}`)}
-      <div class="tiles3"><div><span>Size${r.manual ? ' · set' : ''}</span><b>Ø${r.sizeMM}</b></div><div class="${fover ? 'warn' : ''}"><span>Speed${fover ? ' · over' : ''}</span><b>${fsp != null ? fmt(fsp, 1) : '—'}<i>m/s</i></b></div><div><span>Length</span><b>${fmt(len, 1)}<i>m</i></b></div></div>
-      ${b ? `<div class="seg grid4"><button data-fsize="0" data-bid="${esc(b.bid)}" class="${r.manual ? '' : 'on'}" title="Sized for its air: Ø${r.autoMM}">Auto</button>${app.options.ductSizes.filter((mm) => mm <= 450).map((mm) => `<button data-fsize="${mm}" data-bid="${esc(b.bid)}" class="${r.manual && r.sizeMM === mm ? 'on' : !r.manual && mm === r.autoMM ? 'auto' : ''}">Ø${mm}</button>`).join('')}</div>` : ''}
-      <div class="lnote"><b>Tap another BDO</b> to feed this duct from there.</div>
-      ${bendLine()}
-      ${r.hand ? '<div class="rowbtns"><button class="btn2 danger" id="delrun">Take this duct out</button></div>' : ''}</div>`;
+    html = `<div class="card is s">${simpleHead(b ? `Flex to the ${b.branches}-way BDO` : 'Flex to the BDO', [fig('Length', fmt(len, 1), 'm'), fig('Air', fmt(r.designLps), 'L/s'), speedFig(fsp, fover)])}
+      ${b ? `${slabel('Size')}
+        <div class="seg grid4"><button data-fsize="0" data-bid="${esc(b.bid)}" class="${r.manual ? '' : 'on'}" >Auto<small>Ø${r.autoMM}</small></button>${app.options.ductSizes.filter((mm) => mm <= 450).map((mm) => `<button data-fsize="${mm}" data-bid="${esc(b.bid)}" class="${r.manual && r.sizeMM === mm ? 'on' : !r.manual && mm === r.autoMM ? 'auto' : ''}">Ø${mm}</button>`).join('')}</div>` : ''}
+      <div class="lnote">Tap a BDO on the plan to feed it from there.</div>
+      ${holdRow(l, runs.find((x) => x.parent == null) ?? r)}
+      ${actions(bendBtns() + (r.hand ? '<button class="btn2 danger" id="delrun">Take this duct out</button>' : ''))}</div>`;
   } else if (s?.kind === 'dropper' && v.droppers?.some((x) => x.id === s.id)) {
     const dr = v.droppers.find((x) => x.id === s.id), o = l?.outlets.find((x) => x.id === dr.id);
-    const run = l?.runs.find((x) => x.outlet === dr.id);
     const ground = v.rooms.filter((r) => (r.level ?? 0) === (dr.level ?? 0) && r.conditioned && r.designerType !== 'none');
-    const joining = p.twoStorey?.ductDownstairs === false;
     // Its flex: the air it carries, the size, and the speed against the branch limit (it runs through the house).
     const dq = o?.designLps ?? dr.lps, dmm = o?.sizeMM ?? dr.sizeMM ?? dr.autoMM;
     const dlim = app.options.velocityLimits?.[p.site.velocityPref ?? 'standard']?.branch, dsp = dq > 0 && dmm ? velocity(dq, dmm) : null;
     const dover = dsp != null && overSpeed(dsp, dlim);
-    html = `<div class="card"><div class="insp-head"><h2>${esc(dr.name)} · Ø${dmm}</h2>${close}</div>
-      <div class="insp-sub">${dq > 0 ? `${fmt(dq)} L/s down to the ground floor` : 'No rooms on it yet'}${run ? ` · ${fmt(run.length, 1)} m from the fan coil` : ''} · drag either end to move it</div>
-      <div class="needs"><div><span>Carries</span><b>${fmt(dq)} L/s</b><small>${dr.rooms.length} room${dr.rooms.length === 1 ? '' : 's'}</small></div>
-        <div class="${dsp != null && !dover ? 'good' : ''}"><span>Air speed</span><b style="${dover ? 'color:var(--danger)' : ''}">${dsp != null ? fmt(dsp, 1) + ' m/s' : '—'}</b><small>${dlim != null ? `limit ${dlim} m/s` : ''}${dover ? ' · over' : ''}</small></div></div>
-      ${(v.topLevel ?? 1) >= 2 ? `<div class="rowpick" style="margin:0 0 6px"><label>Comes out on</label><select id="dr-level">${Array.from({ length: v.topLevel }, (_, lv) => `<option value="${lv}" ${lv === dr.level ? 'selected' : ''}>${FloorName(lv)}</option>`).join('')}</select></div>` : ''}
-      <div class="kv"><span>Drops</span><b>${fmt(dr.depth, 1)} m · ${floorName(v.topLevel ?? 1)} to ${floorName(dr.level ?? 0)}</b></div>
-      <span class="eyebrow">Flex size</span>
-      <div class="sizes"><button data-dsize="0" class="${dr.sizeMM ? '' : 'on'}">Auto (Ø${dr.autoMM})</button>${app.options.ductSizes.filter((mm) => mm >= 200 && mm <= 450).map((mm) => `<button data-dsize="${mm}" class="${dr.sizeMM === mm ? 'on' : ''}">Ø${mm}</button>`).join('')}</div>
-      ${dmm >= 400 ? `<p class="small" style="margin:8px 0 0;color:var(--accent-deep);font-weight:600">Ø${dmm} flex is a big hole through a cupboard. A second dropper splits the air and brings both down a size or two.</p>` : ''}
-      <p class="small muted" style="margin:8px 0 8px">${joining ? 'Joined to the dropper that\'s there, on top of the ceiling below.' : `Insulated flex down through a cupboard, then new ducts in the ${floorName(dr.level ?? 0)}'s ceiling to its rooms' outlets. Its foot sits right under its top: drag either end and both move.`}</p>
-      <span class="eyebrow">Rooms it feeds${dr.byHand ? ' · picked by hand' : ''}</span>
-      ${ground.map((r) => `<label class="pick-row"><input type="checkbox" data-feed="${r.id}" ${dr.rooms.includes(r.id) ? 'checked' : ''}><span class="grow"><b>${esc(r.name)}</b><small>${fmt(r.lps)} L/s${r.dropper && r.dropper !== dr.id ? ' · on ' + esc(v.droppers.find((x) => x.id === r.dropper)?.name ?? 'another dropper') : ''}</small></span></label>`).join('')}
-      <div class="actions-row">${dr.byHand ? '<button class="btn2" id="dr-auto">The nearest rooms</button>' : ''}<button class="btn2 danger" id="dr-del">${icon('trash').replace('<svg', '<svg width="16" height="16"')} Take this dropper out</button></div></div>`;
+    html = `<div class="card is s">${simpleHead(esc(dr.name), [fig('Air', dq > 0 ? fmt(dq) : '—', dq > 0 ? 'L/s' : '', '', dq > 0 ? '' : 'no rooms on it yet'), speedFig(dsp, dover), fig('Drop', fmt(dr.depth, 1), 'm', '', `to the ${floorName(dr.level ?? 0)}`)])}
+      ${(v.topLevel ?? 1) >= 2 ? `<div class="rowpick" style="margin:0"><label>Comes out on</label><select id="dr-level">${Array.from({ length: v.topLevel }, (_, lv) => `<option value="${lv}" ${lv === dr.level ? 'selected' : ''}>${FloorName(lv)}</option>`).join('')}</select></div>` : ''}
+      ${slabel('Flex size')}
+      <div class="seg grid4"><button data-dsize="0" class="${dr.sizeMM ? '' : 'on'}" >Auto<small>Ø${dr.autoMM}</small></button>${app.options.ductSizes.filter((mm) => mm >= 200 && mm <= 450).map((mm) => `<button data-dsize="${mm}" class="${dr.sizeMM === mm ? 'on' : !dr.sizeMM && mm === dr.autoMM ? 'auto' : ''}">Ø${mm}</button>`).join('')}</div>
+      ${dmm >= 400 ? `<p class="small" style="margin:0;color:var(--accent-deep);font-weight:600">Ø${dmm} flex is a big hole through a cupboard. A second dropper splits the air and brings both down a size or two.</p>` : ''}
+      ${slabel('Rooms it feeds')}
+      <div>${ground.map((r) => `<label class="pick-row"><input type="checkbox" data-feed="${r.id}" ${dr.rooms.includes(r.id) ? 'checked' : ''}><span class="grow"><b>${esc(r.name)}</b><small>${fmt(r.lps)} L/s${r.dropper && r.dropper !== dr.id ? ' · on ' + esc(v.droppers.find((x) => x.id === r.dropper)?.name ?? 'another dropper') : ''}</small></span></label>`).join('')}</div>
+      <div class="rowbtns">${dr.byHand ? '<button class="btn2" id="dr-auto">The nearest rooms</button>' : ''}<button class="btn2 danger" id="dr-del">${icon('trash').replace('<svg', '<svg width="15" height="15"')} Take this dropper out</button></div></div>`;
   } else if (s?.kind === 'unit' && l) {
     const u = ductedView().totals.unit;
     const n = l.network, ok = !n.limitedByFan && n.espSetting != null, way = p.design?.takeoffs, heater = p.existing?.kind === 'heater';
-    html = `<div class="card is">${cardHead(close, isMixed() ? `Fan coil · system ${ductedB() ? sysView() : 'A'}` : 'Fan coil',
-        p.existing ? `Existing ${heater ? 'heater' : 'unit'}` : esc(u?.model ?? 'Fan coil'),
-        p.existing ? 'It stays: drag it to where it is in the roof' : u ? `${g(u.kw)} kW ducted · ${fmt(u.lps)} L/s fan` : '', `${fmt(l.totalLps)} of ${fmt(l.fanLps)} L/s`, ring(l.fanLps > 0 ? l.totalLps / l.fanLps : null))}
-      <div class="tiles3"><div class="${ok ? '' : 'warn'}"><span>Ducts need</span><b>${fmt(n.externalPa)}<i>Pa</i></b></div>
-        <div><span>${ok ? 'Set fan to' : 'Fan tops at'}</span><b>${fmt(ok ? n.espSetting : n.ratedEsp)}<i>Pa</i></b></div>
-        <div><span>Ducts off</span><b>${l.collars.length}${way && l.collars.length < way ? `<i>of ${way}</i>` : ''}</b></div></div>
+    const spare = way && l.collars.length < way ? way - l.collars.length : 0;
+    html = `<div class="card is s">${simpleHead(p.existing ? `Existing ${heater ? 'heater' : 'unit'}` : esc(u?.model ?? 'Fan coil'),
+        [!p.existing && u ? fig('Size', g(u.kw), 'kW') : null, fig('Air', fmt(l.totalLps), 'L/s', '', `of ${fmt(l.fanLps)}`),
+          fig('Fan static', fmt(n.externalPa), 'Pa', ok ? '' : 'bad', `of ${fmt(ok ? n.espSetting : n.ratedEsp)}`)], isMixed() ? `System ${ductedB() ? sysView() : 'A'}` : '')}
+      ${ok ? '' : staticChart(n)}
       ${ok ? '' : '<p class="small" style="margin:0;color:var(--accent-deep);font-weight:600">The ducts need more than the fan pushes: go up a duct size, shorten a run, or add a duct off the fan coil.</p>'}
+      ${slabel('Ducts off the fan coil')}
       <div class="seg fill">${[[null, 'Auto'], [1, '1-way'], [2, '2-way'], [3, '3-way']].map(([k, t]) => `<button data-tko="${k ?? ''}" class="${(way ?? null) === k ? 'on' : ''}">${t}</button>`).join('')}</div>
-      <div class="imono mut" style="font-family:var(--sans);font-size:12px">Ducts off the fan coil. ${way ? (l.collars.length < way ? `${way - l.collars.length} spare spigot${way - l.collars.length === 1 ? ' is' : 's are'} capped.` : 'Picking another lays the ducts out again to suit.') : 'Auto picks 2 or 3, whichever runs cleaner.'}</div>
-      <div class="rowbtns"><button class="btn2" id="rotate">${icon('rotate').replace('<svg', '<svg width="15" height="15"')} Turn it 90°</button><button class="btn2" data-sizehow>How it's sized</button></div></div>`;
+      ${spare ? `<div class="lnote">${spare} spare spigot${spare === 1 ? ' is' : 's are'} capped.</div>` : ''}
+      ${holdRow(l)}
+      <div class="rowbtns"><button class="btn2" id="rotate">${icon('rotate').replace('<svg', '<svg width="15" height="15"')} Turn it 90°</button></div></div>`;
   } else if (s?.kind === 'box' && l?.looseBoxes?.some((b) => 'H:' + b.id === s.id)) {
-    html = `<div class="card"><div class="insp-head"><h2>BDO · not fed</h2>${close}</div>
-      <div class="insp-sub">Its feed was taken out. Draw a duct into it from the fan coil or another BDO, or take it out.</div>
-      <div class="actions-row"><button class="btn2 danger" id="delhbox">Take it out, with its ducts</button></div></div>`;
+    html = `<div class="card is s">${simpleHead('BDO with no duct into it')}
+      <div class="lnote">Draw a duct into it from the fan coil or another BDO, or take it out.</div>
+      <div class="rowbtns"><button class="btn2 danger" id="delhbox">Take it out, with its ducts</button></div></div>`;
   } else if (s?.kind === 'ret' && l) {
     const rn = l.returnCount ?? 1, rsp = velocity(l.fanLps / rn, l.returnMM), rlim = app.options.velocityLimits?.[p.site.velocityPref ?? 'standard']?.ret;
     const rover = rlim != null && rsp > rlim * RETURN_TOL + 0.01, [ac, amm] = l.returnAuto ?? [rn, l.returnMM];
-    html = `<div class="card is">${cardHead(close, 'Return air', 'Return grille', `${l.returnGrilleText ?? `${l.returnGrilleSize[0]} × ${l.returnGrilleSize[1]}`} mm · filter box`, `${fmt(l.fanLps)} L/s${rlim != null ? ` · limit ${rlim} m/s` : ''}`)}
-      <div class="tiles3"><div><span>Ducts</span><b>${rn}</b></div><div><span>Size${l.returnManual ? ' · set' : ''}</span><b>Ø${l.returnMM}</b></div>
-        <div class="${rover ? 'warn' : ''}"><span>Speed${rover ? ' · over' : ''}</span><b>${fmt(rsp, 1)}<i>m/s</i></b></div></div>
-      <div class="seg fill"><button data-rcount="0" class="${l.returnManual ? '' : 'on'}" title="Sized for the fan: ${ac > 1 ? ac + ' × ' : ''}Ø${amm}">Auto</button>
+    html = `<div class="card is s">${simpleHead('Return grille', [fig('Grille', String(l.returnGrilleText ?? `${l.returnGrilleSize[0]} × ${l.returnGrilleSize[1]}`).replace(/\s*×\s*/g, '×'), '', '', 'mm'), fig('Air', fmt(l.fanLps), 'L/s'), speedFig(rsp, rover)])}
+      ${slabel('Ducts')}
+      <div class="seg fill"><button data-rcount="0" class="${l.returnManual ? '' : 'on'}" >Auto<small>${ac > 1 ? ac + ' × ' : ''}Ø${amm}</small></button>
         <button data-rcount="1" class="${l.returnManual && rn === 1 ? 'on' : ''}">1 duct</button><button data-rcount="2" class="${l.returnManual && rn === 2 ? 'on' : ''}">2 ducts</button></div>
+      ${slabel('Size')}
       <div class="seg grid4">${RETURN_SIZES.map((mm) => `<button data-rsize="${mm}" class="${l.returnManual && l.returnMM === mm ? 'on' : !l.returnManual && mm === amm ? 'auto' : ''}">Ø${mm}</button>`).join('')}</div>
       ${rover ? '<p class="small" style="margin:0;color:var(--accent-deep);font-weight:600">Over the return\'s air speed: go up a size, or to 2 ducts.</p>' : ''}
-      ${returnNote(l)}
-      <div class="imono mut" style="font-family:var(--sans);font-size:12px">Drag it anywhere over the house: it goes where you put it.</div></div>`;
+      ${returnNote(l)}</div>`;
   } else if (s?.kind === 'outdoor' && l) {
     const moved = p.design?.outdoor != null;
-    html = `<div class="card is">${cardHead(close, 'Outdoor unit', 'Outdoor unit', moved ? 'Moved by hand' : 'On the wall nearest the fan coil', `Pipes about ${fmt(Math.ceil(l.pipeRun))} m to the fan coil`)}
-      <div class="imono mut" style="font-family:var(--sans);font-size:12px">Drag it along the outside walls.</div>
+    html = `<div class="card is s">${simpleHead('Outdoor unit', [fig('Pipe run', '~' + fmt(Math.ceil(l.pipeRun)), 'm', '', 'to the fan coil')])}
       ${moved ? '<div class="rowbtns"><button class="btn2" id="outback">Back on the nearest wall</button></div>' : ''}</div>`;
   } else {
     app.selection = null;
@@ -3369,21 +3413,58 @@ function renderInspector() {
   // A room or vent picked: only that room (Jake, 22 Nov 2026: "when I click the room I want it to only show stuff about
   // that room"), with the way back to the list. Nothing else about the house until it's closed.
   const focus = app.selection?.kind === 'room' || (app.selection?.kind === 'outlet' && !app.selection.duct);
+  // One thing at a time (Jake, 26 Dec 2026: the side bar with the whole home and the picked duct together was "super
+  // annoying and too much going on"): whatever's picked has the panel to itself, with the way back to the whole home.
+  // And only what's needed (Jake, the same day: "super simple and clean, only show the information needed and remove
+  // it if it's not important"): a name, one line of figures, the controls. The whole home is what's left to do and the
+  // rooms; the fan's along the bottom; the settings open from Options.
+  const back = (id) => `<div class="card is" style="padding-bottom:0"><button class="lback" id="${id}">${icon('back')} Whole home</button></div>`;
+  if (focus || html) app.optsOpen = false;   // picking something puts Options away
   el.innerHTML = focus
-    ? `<div class="iscroll"><div class="card is" style="padding-bottom:0"><button class="lback" id="insp-close">${icon('back')} All rooms</button></div>${focusCard(l, v, p)}</div>${fanFoot(l)}`
-    : `<div class="iscroll">${issueList(l, v, p)}${homeCard(l, v, p)}${html}${roomList(l, v, p)}${extrasCards(l, v, p)}${flexCard(l)}${optionsCard(l, p)}</div>${fanFoot(l)}`;
+    ? `<div class="iscroll">${back('insp-close')}${focusCard(l, v, p)}</div>${fanFoot(l)}`
+    : html
+      ? `<div class="iscroll">${back('insp-back')}${html}</div>${fanFoot(l)}`
+      : `<div class="iscroll">${issueList(l, v, p)}${roomList(l, v, p)}${extrasCards(l, v, p)}${optionsCard(l, p)}</div>${fanFoot(l)}`;
   if (same) el.querySelector('.iscroll').scrollTop = top;
   bindInspector(el);
 }
 
-/// A duct's bends, in a line (the duct picked through its vent or its BDO).
-function bendLine() {
+/// What every card in the panel is made of (Jake, 27 Dec 2026: "clean, super easy to read and doesn't look cheap"):
+/// a name, its two or three figures as tiles (the look of the Rooms and Equipment steps), a small label over each
+/// control, a row of buttons (none when there's nothing to press).
+function simpleHead(title, figs = [], sub = '') {
+  const f = figs.filter(Boolean);
+  return `<div class="shead"><h2>${title}</h2>${sub ? `<div class="sfacts">${sub}</div>` : ''}</div>
+    ${f.length ? `<div class="figs n${f.length}">${f.map((x) => `<div class="${x.tone}"><span>${x.label}</span><b class="${String(x.value).length > 6 ? 'sm' : ''}">${x.value}${x.unit ? `<i>${x.unit}</i>` : ''}</b>${x.note ? `<small>${x.note}</small>` : ''}</div>`).join('')}</div>` : ''}`;
+}
+/// One figure for a card's tiles: what it is, the number, its unit, a tone when it's wrong ('warn' or 'bad') and a
+/// few words under it ("of 122", "too fast").
+const fig = (label, value, unit = '', tone = '', note = '') => ({ label, value, unit, tone, note });
+const slabel = (t) => `<div class="slabel">${t}</div>`;
+const actions = (btns) => (btns ? `<div class="rowbtns">${btns}</div>` : '');
+/// A duct's air speed as one of its figures: red, and said, when it's over.
+const speedFig = (sp, over) => (sp != null ? fig('Speed', fmt(sp, 1), 'm/s', over ? 'bad' : '', over ? 'too fast' : '') : null);
+
+/// The BDO a vent's on, as a picker of every other BDO with a leg to spare (Jake, 26 Dec 2026: simpler to change a
+/// vent from one BDO to another). One row however many BDOs the house has. Tapping a BDO on the plan does the same
+/// (`putOnBox`).
+function moveRow(o, l) {
+  if (!o || o.spill || o.dropper) return '';
+  const own = l.boxes.find((b) => b.outlets?.includes(o.id));
+  const targets = l.boxes.filter((b) => b.bid && b.bid !== own?.bid && (b.outlets?.length ?? 0) < 3);
+  if (!targets.length) return '';
+  const name = (b) => (b.branches > 0 ? esc(feeds(b)) : 'Nothing on it yet');
+  return `${slabel('BDO')}
+    <select class="sselect" id="movebox"><option value="" selected>${own ? name(own) : 'Not on a BDO'}</option>${targets.map((b) => `<option value="${esc(b.bid)}">${name(b)}</option>`).join('')}</select>
+    <div class="lnote">Or tap another BDO on the plan.</div>`;
+}
+
+/// A picked duct's bends: the buttons that take them out (the + on the duct itself adds one).
+function bendBtns() {
   const pk = pickedHandRun();
-  if (!pk) return '';
-  if (pk.router) return '<div class="imono mut">Drag a + on the duct to bend it: the ducts are then yours to draw.</div>';
+  if (!pk || pk.router) return '';
   const n = pk.hr.via.length, on = app.bend?.id === pk.hr.id && app.bend.i < n;
-  return `<div class="imono mut">${n ? `${n} bend${n === 1 ? '' : 's'}: drag one, or a + to add one.` : 'Drag the + on the duct to bend it.'}</div>
-    ${n ? `<div class="rowbtns">${on ? '<button class="btn2" id="delbend">Take out this bend</button>' : ''}<button class="btn2" id="straighten">Straighten it</button></div>` : ''}`;
+  return n ? `${on ? '<button class="btn2" id="delbend">Take out this bend</button>' : ''}<button class="btn2" id="straighten">Straighten it</button>` : '';
 }
 
 /// What's left to do, as short call-outs with the button that does it (the mock's top of the panel). Three at most.
@@ -3404,17 +3485,13 @@ function issueList(l, v, p) {
   return out.length ? `<div class="card is" style="gap:8px;padding-top:16px">${out.slice(0, 3).join('')}</div>` : '';
 }
 
-/// A re-duct's note and a two-storey home's droppers: only when the job has them.
+/// A two-storey home's droppers: only when the job has them.
 function extrasCards(l, v, p) {
-  const ex = p.existing, ds = v.droppers ?? [];
-  const reduct = ex ? `<div class="card is" style="gap:4px"><div class="ih"><b>Re-duct</b></div><div class="imono mut" style="font-family:var(--sans);font-size:12.5px">New ducts onto the ${ex.kind === 'heater' ? 'gas ducted heater' : 'ducted unit'} that's there: drag the fan coil to where it is.</div></div>` : '';
-  const floors = v.twoStorey ? `<div class="card is" style="gap:6px"><div class="ih"><b>Droppers</b><button class="link" id="add-dropper" style="padding:0">Add one</button></div>
+  const ds = v.droppers ?? [];
+  const floors = v.twoStorey ? `<div class="card is s" style="gap:6px"><div class="srow"><h2>Droppers</h2><button class="link" id="add-dropper" style="padding:0">Add one</button></div>
       <div>${ds.length ? ds.map((d) => { const o = l.outlets.find((x) => x.id === d.id), mm = o?.sizeMM ?? d.sizeMM ?? d.autoMM, q = o?.designLps ?? d.lps; return `<button class="zr" data-dropper="${d.id}"><i class="dash" style="background:${ductColour(mm)}"></i><span>${esc(d.name)} · Ø${mm}</span><b>${q > 0 ? `${fmt(q)} L/s · ${fmt(velocity(q, mm), 1)} m/s` : 'no rooms'}</b></button>`; }).join('')
-        : '<div class="imono" style="color:var(--danger)">None yet: the floor below has no air.</div>'}</div>
-      <div class="rowpick" style="margin:0;padding:0;border:0"><label style="font-size:13px">Lower floor ducts</label><select id="downstairs">
-        <option value="1" ${p.twoStorey?.ductDownstairs !== false ? 'selected' : ''}>New ducts</option>
-        <option value="0" ${p.twoStorey?.ductDownstairs === false ? 'selected' : ''}>Join existing droppers</option></select></div></div>` : '';
-  return reduct + floors;
+        : '<div class="lnote" style="color:var(--danger)">None yet: the floor below has no air.</div>'}</div></div>` : '';
+  return floors;
 }
 
 /// How it's run: the whole home open, or down to one room (Jake, 22 Nov 2026: "see what it would look like with down
@@ -3427,36 +3504,18 @@ function runState(l) {
 }
 /// A bar in parts with a line for each under it (the mock's charts): `parts` are { label, value, tone, text }, `spare`
 /// the unfilled rest of the bar.
-function stackChart(parts, spare = 0) {
+function stackChart(parts, spare = 0, rows = true) {
   const sum = parts.reduce((t, x) => t + x.value, 0) + spare;
   if (!(sum > 0)) return '';
   return `<div class="stack">${parts.map((x) => `<i style="flex:${(x.value / sum).toFixed(4)};background:${x.tone}" title="${esc(x.label)}"></i>`).join('')}${spare > 0 ? `<i style="flex:${(spare / sum).toFixed(4)};background:#EEF0F3"></i>` : ''}</div>
-    <div>${parts.map((x) => `<div class="hrow"><i style="background:${x.tone}"></i><span>${esc(x.label)}</span><b>${x.text}</b><em>${x.unit ?? ''}</em></div>`).join('')}</div>`;
-}
-/// A gauge: how far along a scale something is, with a mark where its limit sits (a vent's sound against its room's target).
-function gauge(value, lo, hi, mark, bad) {
-  const at = (x) => Math.max(0, Math.min(1, (x - lo) / (hi - lo))) * 100;
-  return `<div class="gauge"><i class="${bad ? 'bad' : ''}" style="width:${at(value).toFixed(1)}%"></i>${mark != null ? `<em style="left:${at(mark).toFixed(1)}%"></em>` : ''}</div>`;
+    ${rows ? `<div>${parts.map((x) => `<div class="hrow"><i style="background:${x.tone}"></i><span>${esc(x.label)}</span><b>${x.text}</b><em>${x.unit ?? ''}</em></div>`).join('')}</div>` : ''}`;
 }
 
-/// The whole home at the top of the panel, as the mock's cards are laid out: a ring for how hard the fan's working, the
-/// whole home or one room switch, three figures, and the fan static as a bar of where the pressure goes.
-function homeCard(l, v, p) {
-  const { zones, open, mode } = runState(l), t = ductedView().totals, u = t.unit, n = l.network;
-  const sp = l.spill, spilling = mode !== 'all' && sp?.spilling, ok = !n.limitedByFan && n.espSetting != null;
-  const dbs = l.outlets.filter((o) => o.open && o.lps > 0 && !o.dropper).map((o) => o.dbA), loud = dbs.length ? Math.max(...dbs) : null;
-  const top = ok ? n.espSetting : n.ratedEsp, ducts = Math.max(n.externalPa - n.returnPa, 0);
-  return `<div class="card is">
-    <div class="ih"><span class="eyebrow">${p.existing ? 'Re-duct' : 'Ducted system'}${isMixed() ? ` · ${ductedB() ? sysView() : 'A'}` : ''}</span></div>
-    <div class="ihero">${ring(l.fanLps > 0 ? l.totalLps / l.fanLps : null, '#3E6CF0')}<div class="grow"><h2>${mode === 'one' ? 'Only ' + esc(open[0].name) : mode === 'mix' ? `${open.length} of ${zones.length} zones on` : 'Whole home'}</h2>
-      <div class="isub">${u ? esc(`${g(u.kw)} kW · ${u.model}`) : 'No unit yet'}</div><div class="imono" style="margin-top:2px">${fmt(l.totalLps)} of ${fmt(l.fanLps)} L/s</div></div></div>
-    ${zones.length >= 2 ? `<div class="seg fill"><button data-run="all" class="${mode === 'all' ? 'on' : ''}">Whole home</button><button data-run="one" class="${mode === 'one' ? 'on' : ''}">One room</button></div>` : ''}
-    ${spilling ? `<div class="lnote">The fan won't slow below about ${fmt(sp.floorLps)} L/s, so the spare air spills ${sp.kind === 'outlet' ? 'out the spill outlet' : 'into <b>' + esc(sp.name) + '</b>'}.</div>` : ''}
-    <div class="tiles3"><div><span>Heat load</span><b>${fmt(t.wholeHomeKW ?? t.connectedKW, 1)}<i>kW</i></b></div><div><span>Unit</span><b>${u ? g(u.kw) : '—'}<i>kW</i></b></div>
-      <div><span>Loudest vent</span><b>${loud != null ? fmt(loud) : '—'}<i>dB</i></b></div></div>
-    <div class="ih" style="margin-top:2px"><b>Fan static</b><span class="chipnum ${ok ? '' : 'bad'}">${fmt(n.externalPa)} of ${fmt(top)} Pa</span></div>
-    ${stackChart([{ label: 'Supply ducts', value: ducts, tone: '#0FA37A', text: fmt(ducts), unit: 'Pa' }, { label: 'Return and filter', value: n.returnPa, tone: '#7FD1B9', text: fmt(n.returnPa), unit: 'Pa' }], Math.max(top - n.externalPa, 0))}
-  </div>`;
+/// Where the fan's pressure goes when the ducts need more than it has (the fan coil's tile says how much): the supply
+/// and return sides of it.
+function staticChart(n) {
+  const ducts = Math.max(n.externalPa - n.returnPa, 0);
+  return stackChart([{ label: 'Supply ducts', value: ducts, tone: '#C2412D', text: fmt(ducts), unit: 'Pa' }, { label: 'Return and filter', value: n.returnPa, tone: '#E9A99E', text: fmt(n.returnPa), unit: 'Pa' }], 0);
 }
 /// Down to one zone: the one given, or the picked room's, or the smallest (the hardest for the fan to turn down to).
 async function runOne(zone) {
@@ -3468,8 +3527,6 @@ async function runOne(zone) {
   await refresh(); render();
 }
 
-/// Supply air a kW of cooling (the engine's `Designer.lpsPerKW`).
-const LPS_PER_KW = 50;
 /// How a vent's sound sits against its room's target: under by a margin, under, or over.
 const soundWord = (db, target) => (db == null ? '' : db > target + 0.5 ? 'loud' : db > target - 5 ? 'fine' : 'quiet');
 
@@ -3485,27 +3542,24 @@ function roomStats(l, v) {
     return { r, outs, zoneOpen, gets, share, db, short: zoneOpen && share < 0.85, loud: db != null && db > r.soundTarget + 0.5 };
   });
 }
-const zoneTone = (z) => (z ? zoneColour(z) : '#8A909B');
 
-/// Air to each room (the mock's chart): a bar in the room's zone colour against a mark at what it needs, the L/s, and
-/// its loudest vent. The zone's number shuts or opens it; a row opens the room.
+/// The rooms, as one plain list: the air each gets of what it needs (amber when it's short) and its loudest vent (red
+/// when it's over the room's target). The zone's number shuts or opens it; a row opens the room. Whole home or down to
+/// one room sits beside the heading.
 function roomList(l, v, p) {
   const all = roomStats(l, v);
   if (!all.length) return '';
-  const f = app.listFilter ?? 'all', nShort = all.filter((x) => x.short).length, nLoud = all.filter((x) => x.loud).length;
-  const shown = all.filter((x) => f === 'all' || (f === 'short' ? x.short : x.loud));
-  const chip = (k, t, n) => `<button data-lfilter="${k}" class="${f === k ? 'on' : ''}">${t}${n != null ? ` <i>${n}</i>` : ''}</button>`;
+  const { zones, mode } = runState(l), sp = l.spill, spilling = mode !== 'all' && sp?.spilling;
   const row = (x) => {
     const r = x.r, z = r.zone;
-    const badge = z == null ? '<span class="zb none"></span>' : `<button class="zb ${x.zoneOpen ? '' : 'shut'}" data-zone="${z}" style="${x.zoneOpen && z !== 0 ? 'background:' + zoneColour(z) : ''}" title="${z === 0 ? 'Always on: no damper' : x.zoneOpen ? 'Zone ' + z + ': tap to shut it' : 'Zone ' + z + ' is shut: tap to open it'}">${z === 0 ? '∞' : z}</button>`;
-    return `<div class="lrow bars ${x.zoneOpen ? '' : 'shut'}" data-room="${r.id}">${badge}<span class="nm" title="${esc(r.name)}">${esc(r.name)}</span>
-      <span class="track"><i style="width:${x.zoneOpen ? (Math.min(x.share, 1.1) * 90).toFixed(1) : 0}%;background:${zoneTone(z)}"></i><em></em></span>
+    const badge = z == null ? '<span class="zb none"></span>' : `<button class="zb ${x.zoneOpen ? '' : 'shut'}" data-zone="${z}" style="${x.zoneOpen && z !== 0 ? 'background:' + zoneColour(z) : ''}" title="${z === 0 ? 'Always on: no damper' : x.zoneOpen ? 'Zone ' + z + ': tap to shut it' : 'Zone ' + z + ' is shut: tap to open it'}">${z === 0 ? '•' : z}</button>`;
+    return `<div class="lrow plain ${x.zoneOpen ? '' : 'shut'}" data-room="${r.id}">${badge}<span class="nm" title="${esc(r.name)}">${esc(r.name)}</span>
       <b class="${x.short ? 'low' : ''}">${x.zoneOpen ? `${fmt(x.gets)}<i>/${fmt(r.lps)}</i>` : 'shut'}</b><b class="${x.loud ? 'bad' : ''}">${x.db != null ? fmt(x.db) : '—'}</b></div>`;
   };
-  return `<div class="card is" style="gap:8px">
-    <div class="ih"><b>Air to each room</b><span class="imono mut">L/s · mark = need · dB</span></div>
-    <div class="lfilter" style="padding:0">${chip('all', 'All', null)}${chip('short', 'Short of air', nShort)}${chip('loud', 'Loud', nLoud)}</div>
-    <div>${shown.map(row).join('') || `<div class="lnote" style="padding:8px 0">${f === 'short' ? 'No room is short of air.' : 'No vent is over its room\'s sound target.'}</div>`}</div></div>`;
+  return `<div class="card is s" style="gap:10px">
+    <div class="srow"><h2>Rooms</h2>${zones.length >= 2 ? `<div class="seg mini"><button data-run="all" class="${mode === 'all' ? 'on' : ''}">Whole home</button><button data-run="one" class="${mode === 'one' ? 'on' : ''}">One room</button></div>` : ''}</div>
+    ${spilling ? `<div class="lnote">The fan won't slow below about ${fmt(sp.floorLps)} L/s, so the spare air spills ${sp.kind === 'outlet' ? 'out the spill outlet' : 'into <b>' + esc(sp.name) + '</b>'}.</div>` : ''}
+    <div><div class="lcols plain"><span></span><span></span><span>L/s</span><span>dB</span></div>${all.map(row).join('')}</div></div>`;
 }
 
 /// Should a vent go up a size? When it has more air than its size takes, or it's over its room's sound target.
@@ -3515,81 +3569,55 @@ function upsize(o, r, l) {
   return { next: (app.options.ventSizes ?? []).find((mm) => mm > o.sizeMM), why: over && loud ? 'too much air for its size, and loud' : over ? 'too much air for its size' : 'over the room\'s sound target' };
 }
 
-/// A room, or one of its vents, on its own in the panel — laid out as the mock's cards are: what wants doing up top,
-/// a ring and the name, three figures, then charts (its air, its sound, where its heat comes from).
+/// A room, or one of its vents, on its own in the panel: its name, its air and sound in a line, then what can be
+/// changed. A call-out up top only when something wants doing. A room's building details fold away.
 function focusCard(l, v, p) {
   const sel = app.selection, o = sel.kind === 'outlet' ? l.outlets.find((q) => q.id === sel.id) : null;
   const x = roomStats(l, v).find((q) => q.r.id === (o ? o.roomId : sel.id));
   if (!x) return '';
-  const r = x.r, close = `<button class="iconbtn close" id="insp-close2">${icon('x')}</button>`, byHand = p.design?.zoneOverrides ?? {};
-  const zoneText = r.zone === 0 ? 'always on' : r.zone != null ? 'zone ' + r.zone : 'no zone';
-  const issue = (cls, title, sub, btn = '') => `<div class="issue ${cls}"><span class="idot">${cls === 'w' ? '!' : cls === 'ok' ? '✓' : ''}</span><span class="gr"><span>${title}</span><small>${sub}</small></span>${btn}</div>`;
-  const kwOf = (lps) => lps / LPS_PER_KW;
-  const soundChart = (db, label) => db == null ? '' : `<div class="ih"><b>${label}</b><span class="chipnum ${db > r.soundTarget + 0.5 ? 'bad' : ''}">${fmt(db)} of ${fmt(r.soundTarget)} dB(A)</span></div>${gauge(db, 20, Math.max(50, r.soundTarget + 8), r.soundTarget, db > r.soundTarget + 0.5)}`;
+  const r = x.r, byHand = p.design?.zoneOverrides ?? {};
+  const issue = (title, sub, btn = '') => `<div class="issue w"><span class="idot">!</span><span class="gr"><span>${title}</span><small>${sub}</small></span>${btn}</div>`;
+  const tipCard = (tips) => (tips ? `<div class="card is" style="gap:8px;padding-bottom:0">${tips}</div>` : '');
+  const dbFig = (db) => (db == null ? null : fig('Sound', fmt(db), 'dB(A)', db > r.soundTarget + 0.5 ? 'bad' : '', `target ${fmt(r.soundTarget)}`));
   if (o) {
     // One vent.
-    const a = app.air?.outlets.find((q) => q.id === o.id), run = l.runs.find((q) => q.outlet === o.id), auto = run?.autoMM ?? o.sizeMM, st = o.style ?? 'round';
-    const sp = run && o.open && run.sizeMM ? velocity(run.lps, run.sizeMM) : null, up = upsize(o, r, l), n = x.outs.indexOf(o);
-    const targets = (o.moveTargets ?? []).map((bid) => l.boxes.find((b) => b.bid === bid)).filter(Boolean);
-    const tips = (up ? issue('w', up.next ? `Go up to Ø${up.next}` : 'Add a vent to share the air', esc(up.why[0].toUpperCase() + up.why.slice(1)), up.next ? `<button data-upsize="${o.id}:${up.next}">Do it</button>` : '')
-      : o.open ? issue('ok', 'This vent\'s size is right', 'Its air and its sound are within what it takes') : '')
-      + (l.handDrawn && !run?.hand ? issue('w', 'Not connected', 'Draw a duct to it with the pen') : '');
-    return `<div class="card is" style="gap:8px;padding-bottom:0">${tips}</div>
-      <div class="card is">${cardHead(close, `Outlet · ${zoneText}`, esc(r.name) + (x.outs.length > 1 ? ` <span class="muted" style="font-weight:500">vent ${n + 1}</span>` : ''),
-          esc(OUTLET_NAMES[st] ?? 'Round ceiling diffuser') + (st !== 'round' && o.face ? ' · ' + esc(o.face) + ' mm' : ''),
-          o.open ? `${fmt(o.lps)} of ${fmt(o.designLps)} L/s · ${fmt(kwOf(o.lps), 1)} kW` : `Zone shut · sized for ${fmt(o.designLps)} L/s`, ring(o.open && o.designLps > 0 ? o.lps / o.designLps : null, zoneTone(o.zone)))}
-        <div class="tiles3"><div class="${o.open && o.dbA > r.soundTarget + 0.5 ? 'warn' : ''}"><span>Sound</span><b>${o.open ? fmt(o.dbA) : '—'}<i>dB(A)</i></b></div>
-          <div class="${up && /air/.test(up.why) ? 'warn' : ''}"><span>Speed</span><b>${sp != null ? fmt(sp, 1) : '—'}<i>m/s</i></b></div><div><span>Throw</span><b>${a ? fmt(a.throwM, 1) : '—'}<i>m</i></b></div></div>
-        <div class="seg fill"><button data-vsize="0" class="${o.overridden ? '' : 'on'}" title="Sized for its air: Ø${auto}">Auto</button>${app.options.ventSizes.map((mm) => `<button data-vsize="${mm}" class="${o.overridden && o.sizeMM === mm ? 'on' : !o.overridden && mm === auto ? 'auto' : ''}">Ø${mm}</button>`).join('')}</div>
-        <div class="seg grid3">${OUTLET_STYLES.map(([k, t]) => `<button data-ostyle="${k}" class="${st === k ? 'on' : ''}">${t}</button>`).join('')}</div>
-        ${o.open ? soundChart(o.dbA, 'Sound') : ''}
-        <div class="rowbtns"><button class="btn2" data-roomof="${r.id}">The room</button><button class="btn2 danger" id="delvent">${icon('trash').replace('<svg', '<svg width="15" height="15"')} Take out</button>
-          ${l.handDrawn && run?.hand ? '<button class="btn2" id="delrun">Take its duct out</button>' : ''}<button class="btn2" id="vent-more">${app.ventMore ? 'Less' : 'More'}</button></div>
-        ${app.ventMore ? `<div class="lmore">
-          <div class="kv"><span>Flex to it</span><b>${run ? fmt(run.length, 1) + ' m of Ø' + run.sizeMM : 'none'}</b></div>
-          ${a ? `<div class="kv"><span>Throw</span><b>${esc(a.coverage === 'good' ? 'mixes well' : a.coverage === 'short' ? 'falls short' : 'strong')}</b></div><div class="kv"><span>Noise rating</span><b>NC ${fmt(a.nc)} · ${esc(a.ncWord)}</b></div>` : ''}
-          ${targets.length && !l.handDrawn ? `<div class="rowpick" style="margin:0"><label>Put it on another BDO</label><select id="movebox"><option value="">Choose…</option>${targets.map((b) => `<option value="${esc(b.bid)}">BDO with ${esc(feeds(b))}</option>`).join('')}</select></div>` : ''}
-          ${bendLine()}
-          <div class="rowbtns"><button class="btn2" id="ostyle-every">Make every vent ${esc((OUTLET_STYLES.find(([k]) => k === st) ?? ['', 'Round'])[1].toLowerCase())}</button></div></div>` : ''}
-      </div>`;
+    const run = l.runs.find((q) => q.outlet === o.id), auto = run?.autoMM ?? o.sizeMM, st = o.style ?? 'round';
+    const up = upsize(o, r, l), n = x.outs.indexOf(o);
+    const tips = (up ? issue(up.next ? `Go up to Ø${up.next}` : 'Add a vent to share the air', esc(up.why[0].toUpperCase() + up.why.slice(1)), up.next ? `<button data-upsize="${o.id}:${up.next}">Do it</button>` : '') : '')
+      + (l.handDrawn && !run?.hand ? issue('Not connected', 'Draw a duct to it with the pen') : '');
+    return `${tipCard(tips)}<div class="card is s">${simpleHead(esc(r.name) + (x.outs.length > 1 ? ` <span class="muted" style="font-weight:500">vent ${n + 1}</span>` : ''),
+        o.open ? [fig('Air', fmt(o.lps), 'L/s', o.lps < o.designLps * 0.85 ? 'warn' : '', `of ${fmt(o.designLps)}`), dbFig(o.dbA), st !== 'round' && o.face ? fig('Face', esc(o.face), 'mm') : null] : [], o.open ? '' : `Zone shut · sized for ${fmt(o.designLps)} L/s`)}
+      ${slabel('Size')}
+      <div class="seg fill"><button data-vsize="0" class="${o.overridden ? '' : 'on'}" >Auto<small>Ø${auto}</small></button>${app.options.ventSizes.map((mm) => `<button data-vsize="${mm}" class="${o.overridden && o.sizeMM === mm ? 'on' : !o.overridden && mm === auto ? 'auto' : ''}">Ø${mm}</button>`).join('')}</div>
+      ${slabel('Type')}
+      <select class="sselect" id="ostyle-one">${OUTLET_STYLES.map(([k, t]) => `<option value="${k}" ${st === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      ${moveRow(o, l)}
+      <div class="rowbtns"><button class="btn2" data-roomof="${r.id}">The room</button><button class="btn2 danger" id="delvent">${icon('trash').replace('<svg', '<svg width="15" height="15"')} Take out</button>
+        ${l.handDrawn && run?.hand ? '<button class="btn2" id="delrun">Take its duct out</button>' : ''}</div></div>`;
   }
   // The room.
   const mates = v.rooms.filter((m) => m.id !== r.id && m.conditioned && r.zone != null && m.zone === r.zone);
-  const joined = byHand[r.id] != null || mates.some((m) => byHand[m.id] != null), dens = r.area > 0 ? r.kw * 1000 / r.area : 0;
   const ups = x.outs.map((q, i) => ({ q, i, up: upsize(q, r, l) })).filter((y) => y.up);
-  const tips = !x.outs.length ? issue('w', 'No vents in it yet', 'Add one, then drag it where it goes', '<button id="addhere2">Add a vent</button>')
-    : !x.zoneOpen ? issue('n', 'Its zone is shut', 'Open it with its number in the list')
-    : ups.length ? ups.map((y) => issue('w', `${x.outs.length > 1 ? 'Vent ' + (y.i + 1) + ': go' : 'Go'}${y.up.next ? ' up to Ø' + y.up.next : ' on and add a vent to share the air'}`, esc(y.up.why[0].toUpperCase() + y.up.why.slice(1)), y.up.next ? `<button data-upsize="${y.q.id}:${y.up.next}">Do it</button>` : '')).join('')
-    : x.short ? issue('w', `${esc(r.name)} at ${fmt(x.share * 100)}% of its air`, 'Add a vent, or go up a size', '<button id="addhere2">Add a vent</button>')
-    : issue('ok', 'Vent sizes are right', 'No need to go up a size');
-  const vent = (q, i) => `<button class="lvent" data-vent="${q.id}"><span>Vent${x.outs.length > 1 ? ' ' + (i + 1) : ''} · Ø${q.sizeMM}</span><b>${q.open ? fmt(q.lps) + ' L/s' : 'shut'}</b><b>${q.open ? fmt(kwOf(q.lps), 1) + ' kW' : '—'}</b><b class="${q.open && q.dbA > r.soundTarget + 0.5 ? 'bad' : ''}">${q.open ? fmt(q.dbA) + ' dB' : '—'}</b></button>`;
-  return `<div class="card is" style="gap:8px;padding-bottom:0">${tips}</div>
-    <div class="card is">${cardHead(close, `Room · ${zoneText}`, esc(r.name), `${fmt(r.area, 1)} m² · ${fmt(dens)} W/m²${mates.length ? ' · with ' + mates.map((m) => esc(m.name)).join(', ') : ''}`,
-        x.zoneOpen ? `${fmt(x.gets)} of ${fmt(r.lps)} L/s` : `Zone shut · needs ${fmt(r.lps)} L/s`, ring(x.outs.length && x.zoneOpen ? x.share : null, zoneTone(r.zone)))}
-      <div class="tiles3"><div><span>Heat load</span><b>${fmt(r.kw, 1)}<i>kW</i></b></div>
-        <div class="${x.zoneOpen && x.short ? 'warn' : ''}"><span>Vents deliver</span><b>${x.zoneOpen ? fmt(kwOf(x.gets), 1) : '—'}<i>kW</i></b></div>
-        <div><span>Outlets</span><b>${x.outs.length}</b></div></div>
-      <div class="ih"><b>Air</b><span class="chipnum ${x.zoneOpen && x.short ? 'bad' : ''}">${x.zoneOpen ? `${fmt(x.gets)} of ${fmt(r.lps)} L/s` : 'shut'}</span></div>
-      <div class="gauge air"><i style="width:${x.zoneOpen ? (Math.min(x.share, 1.1) * 90).toFixed(1) : 0}%;background:${zoneTone(r.zone)}"></i><em style="left:90%"></em></div>
-      ${soundChart(x.db, 'Loudest vent')}
-      ${x.outs.length ? `<div>${x.outs.map(vent).join('')}</div>` : ''}
-      <div class="seg fill"><button data-zoned="own" class="${r.zone != null && r.zone !== 0 && !mates.length ? 'on' : ''}">Its own zone</button>
-        <button data-zoned="none" class="${r.zone === 0 ? 'on' : ''}">Always on</button>${mates.length ? '<button class="on" disabled>Shared</button>' : ''}</div>
-      <div class="rowbtns"><button class="btn2 soft" id="addhere">${icon('plus').replace('<svg', '<svg width="15" height="15"')} Add a vent</button>
-        ${joined && mates.length ? '<button class="btn2" id="unjoin">Unjoin</button>' : '<button class="btn2" id="join">Join a room</button>'}<button class="btn2" id="reshape">Shape</button></div>
-      ${byHand[r.id] != null ? '<button class="link" data-zoned="auto" style="padding:0;text-align:left">Zone it as the zoning has it</button>' : ''}
+  const tips = !x.outs.length ? issue('No vents in it yet', 'Add one, then drag it where it goes', '<button id="addhere2">Add a vent</button>')
+    : !x.zoneOpen ? ''
+    : ups.length ? ups.map((y) => issue(`${x.outs.length > 1 ? 'Vent ' + (y.i + 1) + ': go' : 'Go'}${y.up.next ? ' up to Ø' + y.up.next : ' on and add a vent to share the air'}`, esc(y.up.why[0].toUpperCase() + y.up.why.slice(1)), y.up.next ? `<button data-upsize="${y.q.id}:${y.up.next}">Do it</button>` : '')).join('')
+    : x.short ? issue(`${esc(r.name)} at ${fmt(x.share * 100)}% of its air`, 'Add a vent, or go up a size', '<button id="addhere2">Add a vent</button>')
+    : '';
+  // Every zone the house has, the ones with no vents on them yet too.
+  const zoneNos = [...new Set([...l.zones.map((z) => z.number), ...v.rooms.filter((m) => m.conditioned).map((m) => m.zone)])].filter((z) => z > 0).sort((a, b) => a - b);
+  const vent = (q, i) => `<button class="lvent leg" data-vent="${q.id}"><span>Vent${x.outs.length > 1 ? ' ' + (i + 1) : ''} · Ø${q.sizeMM}</span><b>${q.open ? fmt(q.lps) + ' L/s' : 'shut'}</b><b class="${q.open && q.dbA > r.soundTarget + 0.5 ? 'bad' : ''}">${q.open ? fmt(q.dbA) + ' dB' : '—'}</b>${icon('chev')}</button>`;
+  return `${tipCard(tips)}<div class="card is s">${simpleHead(esc(r.name), x.zoneOpen ? [fig('Air', fmt(x.gets), 'L/s', x.short ? 'warn' : '', `of ${fmt(r.lps)}`), dbFig(x.db), fig('Heat load', fmt(r.kw, 1), 'kW')] : [], x.zoneOpen ? '' : `Zone shut · needs ${fmt(r.lps)} L/s`)}
+      ${x.outs.length ? `<div class="lvents">${x.outs.map(vent).join('')}</div>` : ''}
+      ${slabel('Zone')}
+      <div class="zchips">${zoneNos.map((z) => `<button data-zoneto="${z}" class="${r.zone === z ? 'on' : ''}" style="--zc:${zoneColour(z)}" title="Zone ${z}: ${esc(v.rooms.filter((m) => m.zone === z).map((m) => m.name).join(', '))}">${z}</button>`).join('')}<i class="brk"></i>
+        ${mates.length || !(r.zone > 0) ? '<button data-zoned="own" class="wide">New zone</button>' : ''}<button data-zoned="none" class="wide ${r.zone === 0 ? 'on' : ''}">Always on</button></div>
+      <div class="lnote">${mates.length ? `With ${mates.map((m) => esc(m.name)).join(', ')}. ` : ''}Double-click another room on the plan to add it to this zone.${byHand[r.id] != null ? ' <button class="link inline" data-zoned="auto">Back to the automatic zone</button>' : ''}</div>
+      <div class="rowbtns"><button class="btn2 soft" id="addhere">${icon('plus').replace('<svg', '<svg width="15" height="15"')} Add a vent</button><button class="btn2" id="reshape">Shape</button></div>
     </div>
-    <div class="card is">${ceilingRows(r)}${heatSplit(r)}<div>${roomRows(r, { built: false })}
-      <div class="rowpick" style="margin:0"><label>Built</label><select id="r-built">${eraOptions(r.era)}</select></div></div>
-      ${r.openArea && v.rooms.some((m) => m.id !== r.id && m.openArea === r.openArea) ? '<label class="small muted" style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="r-built-area" checked> and the rest of its open area</label>' : ''}</div>`;
-}
-
-/// The flex to order, a line a size.
-function flexCard(l) {
-  if (!l.flex.length) return '';
-  const bags = l.flex.reduce((t, f) => t + f.bags, 0), m = l.flex.reduce((t, f) => t + f.metres, 0);
-  return `<div class="card is"><div class="ih"><b>Flex to order</b><span class="chipnum">${bags} bag${bags === 1 ? '' : 's'} · ${fmt(m)} m</span></div>
-    ${stackChart(l.flex.map((f) => ({ label: 'Ø' + f.sizeMM, value: f.metres, tone: ductColour(f.sizeMM), text: `${fmt(f.metres, 1)} m`, unit: `${f.bags} bag${f.bags === 1 ? '' : 's'}` })))}</div>`;
+    <div class="card is s" style="gap:0;padding-top:0"><details class="more" id="rdet" ${app.roomDetOpen ? 'open' : ''}><summary>Room details ${icon('chev')}</summary>
+      <div style="padding-top:14px;display:flex;flex-direction:column;gap:12px">${ceilingRows(r)}${heatSplit(r)}<div>${roomRows(r, { built: false })}
+        <div class="rowpick" style="margin:0"><label>Built</label><select id="r-built">${eraOptions(r.era)}</select></div></div>
+        ${r.openArea && v.rooms.some((m) => m.id !== r.id && m.openArea === r.openArea) ? '<label class="small muted" style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="r-built-area" checked> and the rest of its open area</label>' : ''}</div></details></div>`;
 }
 
 /// The air speed in the ducts against the class's limits: the fastest trunk and feed, the return, and how many are over.
@@ -3605,33 +3633,33 @@ function speedState(l, p) {
   return { rows, legs: legs.length, legsOver, over: rows.filter((x) => x.over).length + legsOver, lim, cls };
 }
 
-/// The settings that are set once: every vent's type, the zoning, the transition, the air speed class, the catalogue.
+/// The settings that are set once (every vent's type, the zoning, the air shown, the air speed class) and the odd jobs,
+/// shown when Options along the bottom is pressed. The unit and brand are picked on Equipment; the ducts off the fan
+/// coil on the fan coil itself.
 function optionsCard(l, p) {
-  const zoning = p.site.zoningPref ?? 'perroom', sp = speedState(l, p), u = ductedView().totals.unit;
-  return `<div class="card is" style="gap:0"><details class="more" id="opts" ${app.optsOpen ? 'open' : ''}><summary>Options ${icon('chev')}</summary>
-    <div style="padding-top:8px">
-      <div class="kv"><span>Unit</span><b>${p.existing ? `Existing ${p.existing.kind === 'heater' ? 'heater' : 'unit'} · ducts for ${g(u?.kw ?? 0)} kW` : esc(u?.label ?? '—')}</b></div>
-      ${(app.options.brands?.length ?? 0) > 1 && !p.existing ? `<div class="rowpick"><label>Brand</label><select id="brand">${app.options.brands.map((b) => `<option value="${b.id}" ${b.id === brandId() ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}</select></div>` : ''}
+  if (!app.optsOpen) return '';
+  const zoning = p.site.zoningPref ?? 'perroom';
+  return `<div class="card is s" id="opts">${simpleHead('Options')}
+    <div>
       <div class="rowpick"><label>Every vent</label><select id="ostyle-all">${OUTLET_STYLES.map(([k, t]) => `<option value="${k}" ${(p.design?.outletStyle ?? 'round') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
       <div class="rowpick"><label>Zoning</label><select id="zoning">${app.options.zonings.map((z) => `<option value="${z.id}" ${z.id === zoning ? 'selected' : ''}>${esc(z.label)}</option>`).join('')}</select></div>
-      <div class="rowpick"><label>Supply air transition</label><select id="takeoffs">${takeoffOptions()}</select></div>
       <div class="rowpick"><label>Air shown</label><select id="bal"><option value="1" ${app.balanced ? 'selected' : ''}>Balanced</option><option value="0" ${app.balanced ? '' : 'selected'}>As installed</option></select></div>
       <div class="rowpick"><label>Air speed</label><select id="velocity">${app.options.velocities.map((x) => `<option value="${x.id}" ${x.id === (p.site.velocityPref ?? 'standard') ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select></div>
-      ${sp.rows.map((x) => `<div class="kv"><span>${x.name} · ${x.w.r.count > 1 ? `${x.w.r.count} × Ø${x.w.r.sizeMM}` : `fastest, Ø${x.w.r.sizeMM}`}</span><b style="${x.over ? 'color:var(--danger)' : ''}">${fmt(x.w.sp, 1)} m/s <span class="muted small" style="font-weight:500">of ${x.cap}</span></b></div>`).join('')}
-      ${sp.legs ? `<div class="kv"><span>Legs to the vents</span><b style="${sp.legsOver ? 'color:var(--danger)' : ''}">${sp.legsOver ? `${sp.legsOver} over what the vent takes` : 'all within their vents'}</b></div>` : ''}
-      <div class="rowbtns" style="margin-top:12px"><button class="btn2" data-sizehow>How it's sized</button><button class="btn2" data-cat>Catalogue</button>
-        ${(p.design?.boxPins || p.design?.stations) ? '<button class="btn2" id="unhand">Undo hand-placed BDOs</button>' : ''}
-        ${p.zoneCards && Object.keys(p.zoneCards).length ? '<button class="btn2" id="cards-back">Put the zone cards back</button>' : ''}
-        ${(p.lines ?? []).some((x) => x.kind === 'drain') ? '' : '<button class="btn2" data-next="drain">Draw the drain line</button>'}
-        <button class="btn2" id="restart">Clear the outlets</button>${ASSIST() ? '<button class="btn2" id="redesign">Lay it out for me</button>' : ''}</div>
-    </div></details></div>`;
+      ${app.view?.twoStorey ? `<div class="rowpick"><label>Lower floor ducts</label><select id="downstairs">
+        <option value="1" ${p.twoStorey?.ductDownstairs !== false ? 'selected' : ''}>New ducts</option>
+        <option value="0" ${p.twoStorey?.ductDownstairs === false ? 'selected' : ''}>Join existing droppers</option></select></div>` : ''}
+    </div>
+    <div class="rowbtns"><button class="btn2" data-sizehow>How it's sized</button><button class="btn2" data-cat>Catalogue</button>
+      ${(p.design?.boxPins || p.design?.stations) ? '<button class="btn2" id="unhand">Undo hand-placed BDOs</button>' : ''}
+      ${p.zoneCards && Object.keys(p.zoneCards).length ? '<button class="btn2" id="cards-back">Put the zone cards back</button>' : ''}
+      <button class="btn2" id="restart">Clear the outlets</button>${ASSIST() ? '<button class="btn2" id="redesign">Lay it out for me</button>' : ''}</div></div>`;
 }
 
 /// The fan along the bottom of the panel: its model and static setting, and the air it's moving of what it can.
 function fanFoot(l) {
   const u = ductedView().totals.unit, n = l.network, ok = !n.limitedByFan && n.espSetting != null;
   return `<div class="ifoot"><span><small>${app.project.existing ? 'Existing unit' : 'Fan ' + esc(u?.model ?? '')} · <span style="${ok ? '' : 'color:var(--danger);font-weight:600'}">${ok ? fmt(n.espSetting) + ' Pa' : 'needs ' + fmt(n.externalPa) + ' Pa'}</span></small>
-    <b>${fmt(l.totalLps)} / ${fmt(l.fanLps)} L/s</b></span><button class="btn2 small" id="opts-btn">Options</button></div>`;
+    <b>${fmt(l.totalLps)} / ${fmt(l.fanLps)} L/s</b></span><button class="btn2 small" id="opts-btn">${app.optsOpen && !app.selection ? 'Hide options' : 'Options'}</button></div>`;
 }
 
 /// A word when the return sits where steam, grease or a garage's air gets pulled into it (it's still the installer's call).
@@ -3650,11 +3678,6 @@ function staticLine(n) {
   return n.espSetting != null ? `set to ${fmt(n.espSetting)} Pa · needs ${fmt(n.externalPa)}` : `needs ${fmt(n.externalPa)} Pa — over its ${fmt(n.ratedEsp)} Pa top setting`;
 }
 
-function takeoffOptions() {
-  const n = app.project.design?.takeoffs ?? null, now = app.layout?.collars?.length;
-  return [[null, `Auto${now ? ` (${now}-way now)` : ' (2 or 3)'}`], [1, '1-way'], [2, '2-way'], [3, '3-way']]
-    .map(([k, t]) => `<option value="${k ?? ''}" ${n === k ? 'selected' : ''}>${t}</option>`).join('');
-}
 
 /// How the unit size is worked out (the engine's Designer.roomLoad and totals): each room's floor × the climate's W/m²
 /// × what its ceiling, insulation, glass, the way it faces and its type do to it; the rooms added up; the allowance for
@@ -3787,11 +3810,6 @@ function legSpeedLine(run) {
   const cap = lim ? (run.kind === 'trunk' ? lim.trunk : run.kind === 'return' ? lim.ret : lim.branch) : null, over = overSpeed(sp, cap);
   return `<div class="kv"><span>${run.kind === 'trunk' ? 'Trunk' : run.kind === 'return' ? 'Return' : 'Feed'} Ø${run.sizeMM} · ${fmt(run.length, 1)} m</span><b style="${over ? 'color:var(--danger)' : ''}">${fmt(sp, 1)} m/s${cap != null ? ` <span class="muted small" style="font-weight:500">of ${cap}</span>` : ''}${over ? ' · over' : ''}</b></div>`;
 }
-function legList(b) {
-  const sizes = b.legMM ?? [];
-  if (sizes.length && sizes.every((x) => x === sizes[0])) return `${sizes.length} × Ø${sizes[0]}`;
-  return sizes.map((x) => 'Ø' + x).join(' + ');
-}
 function feeds(b) {
   const l = app.layout, v = app.view, counts = new Map();
   for (const id of b.outlets) {
@@ -3812,6 +3830,18 @@ function designSummary() {
   return `<div class="card"><h2>Duct design</h2><p class="muted small">${app.designing ? 'Placing the fan coil…' : 'No design yet.'}</p>${app.designing ? '' : '<button class="btn" id="startdesign">Start the design</button>'}</div>`;
 }
 
+/// Ducts drawn by hand off the fan coil can be marked to stay on their spigots (Jake, 27 Dec 2026: "the 3 or sometimes
+/// 2 ducts coming off the outlet can be marked to stay, as sometimes when you move the BDO around it moves it all
+/// around"). On the fan coil's card, and on the card of a duct that comes straight off it (`run`).
+function holdRow(l, run) {
+  const off = l.runs.filter((r) => r.parent == null && r.kind !== 'return' && r.hand);
+  if (!l.handDrawn || !off.length || (run && !off.includes(run))) return '';
+  const held = !!l.spigotsHeld;
+  return `${slabel('Ducts stay on their spigots')}
+      <div class="seg fill"><button data-hold="free" class="${held ? '' : 'on'}">Off</button><button data-hold="stay" class="${held ? 'on' : ''}">On</button></div>
+      <div class="lnote">${held ? 'Each duct off the fan coil keeps its spigot when you move a BDO.' : 'Moving a BDO can swap which spigot a duct comes off.'}</div>`;
+}
+
 /// The supply transition: 1, 2 or 3 ducts off the fan coil (or auto). With the ducts drawn by hand and more of them
 /// off the fan coil than the transition takes, the router lays them out again to suit (Jake, 22 Nov 2026: "when I click
 /// two the duct still shows 3-way and doesn't change the design"); Back puts the hand-drawn ducts back.
@@ -3830,6 +3860,10 @@ async function setTakeoffs(n) {
 function bindInspector(el) {
   const s = app.selection;
   $('#insp-close', el)?.addEventListener('click', () => select(null));
+  $('#insp-back', el)?.addEventListener('click', () => select(null));
+  $('#rdet', el)?.addEventListener('toggle', (e) => { app.roomDetOpen = e.target.open; });
+  $('#ostyle-one', el)?.addEventListener('change', (e) => setVentStyle(s.id, e.target.value));
+  $('#movebox', el)?.addEventListener('change', (e) => { if (e.target.value) putOnBox(s.id, e.target.value); });
   $('#join', el)?.addEventListener('click', () => { app.joining = s.id; app.selection = null; render(); });
   $('#unjoin', el)?.addEventListener('click', () => edit('unjoinRoom', { room: s.id }));
   bindCeiling(el, (id, change) => edit('setRoom', { room: id, ...change }));
@@ -3837,6 +3871,7 @@ function bindInspector(el) {
     const r = app.view.rooms.find((x) => x.id === s.id), area = $('#r-built-area', el)?.checked && r?.openArea;
     edit('setRoom', { room: s.id, era: e.target.value, ...(area ? { rooms: app.view.rooms.filter((m) => m.openArea === r.openArea).map((m) => m.id) } : {}) });
   });
+  el.querySelectorAll('[data-zoneto]').forEach((b) => (b.onclick = () => { if (!b.classList.contains('on')) edit('setZone', { room: s.id, zone: +b.dataset.zoneto }); }));
   el.querySelectorAll('[data-zoned]').forEach((b) => (b.onclick = () => {
     const k = b.dataset.zoned, zones = (app.layout?.zones ?? []).map((z) => z.number);
     edit('setZone', { room: s.id, zone: k === 'none' ? 0 : k === 'auto' ? null : Math.max(0, ...zones) + 1 });
@@ -3845,7 +3880,6 @@ function bindInspector(el) {
   $('#reshape', el)?.addEventListener('click', () => openEditor({ room: app.selection?.id }));
   el.querySelectorAll('[data-vsize]').forEach((b) => (b.onclick = () => edit('setRunSize', { id: s.id, mm: +b.dataset.vsize })));
   el.querySelectorAll('[data-fsize]').forEach((b) => (b.onclick = () => edit('setRunSize', { bid: b.dataset.bid, mm: +b.dataset.fsize })));
-  $('#movebox', el)?.addEventListener('change', (e) => e.target.value && edit('moveOutletToBox', { id: s.id, bid: e.target.value }));
   $('#delvent', el)?.addEventListener('click', async () => { const id = s.id; app.selection = null; await edit('removeOutlet', { id }); });
   $('#unpin', el)?.addEventListener('click', () => edit('pinBox', { bid: s.id, pos: null }));
   $('#delbend', el)?.addEventListener('click', () => removeBend());
@@ -3900,39 +3934,28 @@ function bindInspector(el) {
     await refresh(); render();
   }));
   el.querySelectorAll('[data-bal]').forEach((b) => (b.onclick = async () => { app.balanced = b.dataset.bal === '1'; await refresh(); render(); }));
-  el.querySelectorAll('[data-ostyle]').forEach((b) => (b.onclick = () => setVentStyle(s.id, b.dataset.ostyle)));
   $('#ostyle-all', el)?.addEventListener('change', (e) => setVentStyle(null, e.target.value));
   $('#cards-back', el)?.addEventListener('click', () => { const { zoneCards, ...rest } = app.project; commit(rest, { undoable: true }); });
-  $('#ostyle-every', el)?.addEventListener('click', () => {
-    const st = (app.layout?.outlets ?? []).find((q) => q.id === s.id)?.style ?? 'round';
-    setVentStyle(null, st).then((r) => r && toast(`Every vent is ${(OUTLET_STYLES.find(([k]) => k === st) ?? ['', 'round'])[1].toLowerCase()} now`));
-  });
   el.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => openCatalogue()));
-  $('#brand', el)?.addEventListener('change', (e) => commit({ ...app.project, site: { ...app.project.site, brandPref: e.target.value === 'mitsubishi' ? null : e.target.value, unitKWPref: null } }, { undoable: true }));
   $('#zoning', el)?.addEventListener('change', (e) => commit({ ...app.project, site: { ...app.project.site, zoningPref: e.target.value } }, { undoable: true }));
   $('#velocity', el)?.addEventListener('change', (e) => commit({ ...app.project, site: { ...app.project.site, velocityPref: e.target.value } }, { undoable: true }));
-  $('#takeoffs', el)?.addEventListener('change', (e) => setTakeoffs(e.target.value ? +e.target.value : null));
   el.querySelectorAll('[data-tko]').forEach((b) => (b.onclick = () => setTakeoffs(b.dataset.tko ? +b.dataset.tko : null)));
-  $('#opts', el)?.addEventListener('toggle', (e) => { app.optsOpen = e.target.open; });
+  el.querySelectorAll('[data-hold]').forEach((b) => (b.onclick = () => { if (!b.classList.contains('on')) edit('holdSpigots', { choice: b.dataset.hold }); }));
   $('#flex-more', el)?.addEventListener('toggle', (e) => { app.flexOpen = e.target.open; });
-  $('#open-vent', el)?.addEventListener('click', () => select({ kind: 'outlet', id: app.selection.id }));
-  $('#insp-close2', el)?.addEventListener('click', () => select(null));
   $('#addhere2', el)?.addEventListener('click', () => { app.addMode = true; render(); });
   el.querySelectorAll('[data-roomof]').forEach((b) => (b.onclick = () => select({ kind: 'room', id: b.dataset.roomof })));
   el.querySelectorAll('[data-upsize]').forEach((b) => (b.onclick = () => { const [id, mm] = b.dataset.upsize.split(':'); edit('setRunSize', { id, mm: +mm }).then((r) => r && toast(`Up to Ø${mm}`)); }));
   $('#room-more', el)?.addEventListener('click', () => { app.loadOpen = !app.loadOpen; renderInspector(); });
-  $('#vent-more', el)?.addEventListener('click', () => { app.ventMore = !app.ventMore; renderInspector(); });
   $('#bal', el)?.addEventListener('change', async (e) => { app.balanced = e.target.value === '1'; await refresh(); render(); });
-  el.querySelectorAll('[data-lfilter]').forEach((b) => (b.onclick = () => { app.listFilter = b.dataset.lfilter; renderInspector(); }));
   el.querySelectorAll('[data-vent]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); select(app.selection?.kind === 'outlet' && app.selection.id === b.dataset.vent ? { kind: 'room', id: app.layout.outlets.find((o) => o.id === b.dataset.vent)?.roomId } : { kind: 'outlet', id: b.dataset.vent }); }));
   el.querySelectorAll('[data-run]').forEach((b) => (b.onclick = async () => {
     if (b.dataset.run === 'all') { app.closed = new Set(); await refresh(); render(); } else runOne();
   }));
   $('#load-more', el)?.addEventListener('toggle', (e) => { app.loadOpen = e.target.open; });
   $('#opts-btn', el)?.addEventListener('click', () => {
-    if (app.selection) { app.optsOpen = true; select(null); }
-    const d = $('#opts');
-    if (d) { d.open = true; app.optsOpen = true; d.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+    app.optsOpen = app.selection ? true : !app.optsOpen;
+    if (app.selection) select(null); else renderInspector();
+    $('#opts')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });
   $('#unhand', el)?.addEventListener('click', () => edit('resetHandBoxes'));
   // Two storeys
@@ -4064,7 +4087,7 @@ function renderSplitDesign(c) {
   const plan = mountPlan($('#cv', c), {
     layout: false, split: sp, splitAir: splitAir(), selection: app.selection, interactive: true, labels: true, compact: true,
     addMode: app.addMode === 'head' || isLineMode() ? app.addMode : false, lineDraft: app.lineDraft,
-    handlers: { select: (item) => select(item), dragMove: () => {}, drop: (item, pos) => drop(item, pos), add: (pos) => (isLineMode() ? addLinePoint(pos) : addHead(pos)) },
+    handlers: { select: (item) => planTap(item), dragMove: () => {}, drop: (item, pos) => drop(item, pos), add: (pos) => (isLineMode() ? addLinePoint(pos) : addHead(pos)) },
   });
   bindLineTools(c);
   $('#t-select', c).onclick = () => { app.addMode = false; render(); };
@@ -4392,7 +4415,7 @@ function openReport(kind) {
   const close = () => o.remove();
   $('#rp-close', o).onclick = close;
   o.addEventListener('keydown', (e) => e.key === 'Escape' && close());
-  import('./reports.js?v=67ed6a5-202611282103').then(async (m) => {
+  import('./reports.js?v=ab9b0c7-202612291557').then(async (m) => {
     // Reports are always the design as installed: every zone open, balanced. A multi-head job has no ducted design to
     // route (routing one threw, and the bar stayed on "Building the report…" for good).
     app.designLayout = isSplit() ? null : await call('route', { project: app.project, closed: [], balanced: true });
