@@ -969,16 +969,6 @@ details.more > summary .lsum svg { margin: 0; }
 .card.is.s .lvent b.bad { color: var(--danger); font-weight: 600; }
 .card.is.s .lvent svg { width: 14px; height: 14px; color: var(--faint); }
 /* The whole home: every room in one list. */
-.lcols.plain, .lrow.plain { grid-template-columns: 26px minmax(0, 1fr) 86px 34px; gap: 10px; }
-.lcols.plain { text-transform: none; letter-spacing: 0; font: 500 12px var(--sans); color: var(--muted); border-bottom: 0; padding-bottom: 2px; }
-.lrow.plain { padding: 12px 0; }
-.lrow.plain:last-child { border-bottom: 0; }
-.lrow.plain .nm { font-size: 15px; }
-.lrow.plain > b { font: 500 14px var(--sans); letter-spacing: 0; }
-.lrow.plain > b i { color: var(--faint); font-weight: 400; }
-.lrow.plain > b.low { color: var(--accent-deep); font-weight: 600; }
-.lrow.plain > b.bad { font-weight: 600; }
-.lrow.plain .zb { width: 26px; height: 26px; border-radius: 8px; font-size: 12.5px; }
 .card.is.s details.more > summary { padding: 12px 0 0; font-size: 14px; }
 .card.is.s .zr { font-size: 15px; color: var(--ink); padding: 12px 0; border-bottom: 1px solid rgba(14,17,22,.06); cursor: pointer; }
 .card.is.s .zr:last-child { border-bottom: 0; }
@@ -994,3 +984,33 @@ details.more > summary .lsum svg { margin: 0; }
 .card.is.s .rowpick label { font-size: 14.5px; color: var(--ink); }
 .card.is.s .rowpick select { font: 500 14px var(--sans); color: var(--body); padding: 4px 20px 4px 4px; appearance: none; -webkit-appearance: none;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238A909B' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 2px center; }
+
+/* The whole home at a glance (Jake, 29 Dec 2026: "the rooms are too large", "a list of how many vents... to give an
+   overview, but make it simple"): the vents as a count and a chip a size, then a thin line a zone in one grey list.
+   A zone's line opens its rooms under it; its number shuts or opens the zone. */
+.rlist { background: var(--tile); border-radius: 14px; padding: 2px 10px; box-shadow: inset 0 0 0 1px rgba(14,17,22,.04); }
+.card.is.s .rlist .zr { font-size: 14.5px; font-weight: 500; border-bottom-color: rgba(14,17,22,.07); }
+.card.is.s .rlist .zr b { font: 400 13.5px var(--sans); color: var(--body); }
+.srow .cnt { font: 600 15px var(--head); letter-spacing: -.02em; color: var(--ink); }
+.vchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.vchips span { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 9px; background: var(--tile); box-shadow: inset 0 0 0 1px rgba(14,17,22,.05); font: 500 13px var(--sans); color: var(--ink); white-space: nowrap; }
+.vchips i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.zl { display: grid; grid-template-columns: 22px minmax(0, 1fr) 30px 52px 22px; gap: 8px; align-items: center; min-height: 34px; padding: 5px 0; border-bottom: 1px solid rgba(14,17,22,.07); cursor: pointer; }
+.zl:last-child { border-bottom: 0; }
+.zl.cols { min-height: 0; padding: 0 10px 4px; border-bottom: 0; cursor: default; font: 500 12px var(--sans); color: var(--muted); }
+.zl.cols span:nth-child(n+3), .zl > b { text-align: right; }
+.zl .nm { font: 500 13.5px var(--sans); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zl > b { font: 500 13.5px var(--sans); color: var(--ink); white-space: nowrap; }
+.zl > b i { font-style: normal; font-weight: 400; color: var(--faint); }
+.zl > b.low, .zl > b.low i { color: var(--accent-deep); }
+.zl > b.low { font-weight: 600; }
+.zl > b.bad { color: var(--danger); font-weight: 600; }
+.zl:not(.cols):hover .nm { text-decoration: underline; }
+.zl .zb { width: 22px; height: 22px; border-radius: 7px; font-size: 11.5px; }
+.zl.sub { min-height: 28px; padding: 3px 0; }
+.zl.sub .nm, .zl.sub > b { font-size: 13px; font-weight: 400; color: var(--body); }
+.zl.sub > b.low, .zl.sub > b.bad { font-weight: 600; }
+.zl.sub > b.low, .zl.sub > b.low i { color: var(--accent-deep); }
+.zl.sub > b.bad { color: var(--danger); }
+.zl.on { border-bottom-color: transparent; }
+.zl.shut .nm, .zl.shut > b { color: #A3A8B1; }

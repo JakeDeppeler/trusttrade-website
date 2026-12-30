@@ -442,6 +442,7 @@ export class Plan {
     e.style.left = this.canvas.offsetLeft + f.x - f.size / 2 + 'px';
     e.style.top = this.canvas.offsetTop + f.y - f.size / 2 + 'px';
     e.classList.toggle('fast', !!this.data?.showAir);
+    e.style.opacity = f.alpha ?? '';
   }
 
   drawScene() {
@@ -488,16 +489,6 @@ export class Plan {
       if (d.showAir && d.air) this.guard('throw', () => this.drawThrow(g, x, d.view, layout, d.air));
       if (layout.outdoor) this.guard('pipes', () => this.drawPipes(g, x, layout.unit, layout.outdoor));
       this.guard('ducts', () => this.drawDucts(g, x, layout, { legSizes: !!d.allSizes, flow: d.showAir ? this.flow : null }));
-      const sel = d.selection;
-      if (sel?.kind === 'feed') {
-        const curves = this.curves(layout, x);
-        layout.runs.forEach((r, i) => {
-          if (r.keyBox !== sel.id) return;
-          const w = ductWidth(r.sizeMM, x.s), pts = curves[i].map(x.pt);
-          this.stroke(g, pts, T.accent, w + 7);
-          this.stroke(g, pts, ductColour(r.sizeMM), w);
-        });
-      }
     }
     if (d.selection?.kind === 'room') {
       const r = d.view.rooms.find((r) => r.id === d.selection.id);
@@ -516,7 +507,51 @@ export class Plan {
     if (!d.editor && (!split || layout)) this.guard('droppers', () => this.drawDroppers(g, x, d, !!d.report));
     if (!d.editor) this.guard('lines', () => this.drawLines(g, x, d));
     if (layout && d.penDraft && !d.editor) this.guard('pen', () => this.drawPenDraft(g, x, d.penDraft));
+    if (this.fx) this.guard('flash', () => this.drawFx(g, x, view));
     d.editor?.overlay(g, x);
+  }
+
+  /// A short flash that says "that took" (Jake, 29 Dec 2026: "we need an animation to see when we double click"):
+  /// the rooms that changed light up in `colour` and fade, and a ring opens out from where it was double-clicked
+  /// (`at`) and from each of `marks` (a BDO, its vents). `rooms`: room ids; `at` and `marks`: points on the plan.
+  /// `t0` is when it started, so a plan mounted partway through carries on from there.
+  flash(fx) {
+    this.fx = { rooms: [], marks: [], at: null, colour: T.accent, ms: 1200, t0: performance.now(), ...fx };
+    if (this.fxRaf) return;
+    const tick = () => {
+      this.fxRaf = 0;
+      if (!this.fx || !this.canvas.isConnected) { this.fx = null; return; }
+      if (performance.now() - this.fx.t0 >= this.fx.ms) this.fx = null; else this.fxRaf = requestAnimationFrame(tick);
+      this.draw();
+    };
+    this.fxRaf = requestAnimationFrame(tick);
+  }
+
+  drawFx(g, x, view) {
+    const f = this.fx, k = Math.min(Math.max((performance.now() - f.t0) / f.ms, 0), 1), fade = 1 - k;
+    const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    g.save();
+    g.lineJoin = 'round';
+    for (const id of f.rooms) {
+      const r = view.rooms.find((q) => q.id === id);
+      if (!r?.polygon?.length) continue;
+      this.path(g, r.polygon.map(x.pt), true);
+      g.globalAlpha = 0.42 * fade * fade; g.fillStyle = f.colour; g.fill();
+      g.globalAlpha = Math.min(1, fade * 1.4); g.strokeStyle = f.colour; g.lineWidth = 2.5 + 5 * fade; g.stroke();
+    }
+    // Two rings, one a beat behind the other, opening out and fading.
+    const ring = (p, big) => {
+      const q = x.pt(p);
+      for (const lag of [0, 0.22]) {
+        const t = Math.min(Math.max((k - lag) / (1 - lag), 0), 1);
+        if (t <= 0 || t >= 1) continue;
+        g.beginPath(); g.arc(q.x, q.y, still ? big * 0.7 : 7 + (big - 7) * (1 - Math.pow(1 - t, 3)), 0, Math.PI * 2);
+        g.globalAlpha = 0.95 * (1 - t); g.strokeStyle = f.colour; g.lineWidth = 3.5 - 1.5 * t; g.stroke();
+      }
+    };
+    if (f.at) ring(f.at, 46);
+    for (const m of f.marks) if (m) ring(m, 36);
+    g.restore();
   }
 
   /// A duct drawn by hand, picked: a handle on each bend to drag (tap one to pick it), and a small + between each pair
@@ -802,14 +837,22 @@ export class Plan {
 
   drawDucts(g, x, l, { legSizes, flow }) {
     const curves = this.curves(l, x);
-    const runs = l.runs.map((r, i) => ({ r, i })).sort((a, b) => (a.r.kind === 'return' ? 0 : 1) - (b.r.kind === 'return' ? 0 : 1));
+    // The picked duct (Jake, 29 Dec 2026: "we need a better way to show the duct is selected"): it's drawn last, over
+    // the rest, with a dark edge all the way along it, and every other duct fades back while it's picked.
+    const sel = l === this.data?.layout && !this.data?.report ? this.data?.selection : null;
+    const isPicked = (r) => (sel?.kind === 'feed' ? r.keyBox === sel.id : sel?.kind === 'outlet' && sel.duct ? r.keyBox == null && r.keyOutlet === sel.id : false);
+    const anyPicked = !!sel && l.runs.some(isPicked);
+    const rank = (r) => (isPicked(r) ? 2 : r.kind === 'return' ? 0 : 1);
+    const runs = l.runs.map((r, i) => ({ r, i })).sort((a, b) => rank(a.r) - rank(b.r));
     for (const { r, i } of runs) {
       const pts = curves[i].map(x.pt);
       const w = ductWidth(r.sizeMM, x.s), bend = 0;
-      const alpha = r.open ? 1 : 0.3;
+      const on = anyPicked && isPicked(r);
+      const alpha = on ? 1 : (r.open ? 1 : 0.3) * (anyPicked ? 0.4 : 1);
       // Over 6 m: more than a length of flex — a red glow along it (and its length on it, below).
-      if (r.length > LENGTH_M) this.stroke(g, pts, rgba(T.danger, 0.4), w + 9);
-      this.stroke(g, pts, `rgba(255,255,255,${alpha})`, w + 2.5, 'round', null, bend);
+      if (r.length > LENGTH_M && !on) this.stroke(g, pts, rgba(T.danger, 0.4 * (anyPicked ? 0.4 : 1)), w + 9);
+      if (on) { this.stroke(g, pts, rgba(T.accent, 0.35), w + 17); this.stroke(g, pts, T.ink, w + 8.5); }
+      this.stroke(g, pts, `rgba(255,255,255,${alpha})`, w + (on ? 3.5 : 2.5), 'round', null, bend);
       this.stroke(g, pts, rgba(ductColour(r.sizeMM), alpha), w, 'round', null, bend);
       if (w >= 4) {
         this.stroke(g, pts, `rgba(0,0,0,${0.13 * alpha})`, w, 'butt', [1.1, Math.max(2.2, w * 0.32)], bend);
@@ -1740,10 +1783,22 @@ export class Plan {
       const c = at('unit', null, x.pt(l.unit));
       const depth = Math.max(0.7 * x.s, 16), width = Math.max(1.6 * x.s, 46), plenum = Math.max(0.45 * x.s, 9);
       const turn = -Math.atan2(l.unitDir.y, l.unitDir.x);
+      // It's in the roof, over the ceiling: with a vent or a dropper under it, it goes see-through, so what's under it
+      // shows and can be grabbed (Jake, 29 Dec 2026: "if the drop or vent go under the unit it should be transparent").
+      const back = Math.max(0.3 * x.s, 6), pad = 5;
+      const covers = (q, whole = true) => {
+        const dx = q.x - c.x, dy = q.y - c.y, ux = dx * Math.cos(turn) + dy * Math.sin(turn), uy = -dx * Math.sin(turn) + dy * Math.cos(turn);
+        return Math.abs(uy) <= width / 2 + pad && ux >= -depth / 2 - (whole ? back : 0) - pad && ux <= depth / 2 + (whole ? plenum : 0) + pad;
+      };
+      const glass = d.interactive !== false && (l.outlets.some((o) => !o.dropper && covers(at('outlet', o.id, x.pt(o.pos))))
+        || (d.view?.droppers ?? []).some((dr) => covers(at('dropTop', dr.id, x.pt(dr.top))) || covers(at('dropFoot', dr.id, x.pt(dr.bottom)))));
       shadow(() => {
         g.save(); g.translate(c.x, c.y); g.rotate(turn);
-        g.beginPath(); g.roundRect(-depth / 2, -width / 2, depth, width, 4); g.fillStyle = T.ink; g.fill();
+        if (glass) g.shadowColor = 'transparent';
+        g.beginPath(); g.roundRect(-depth / 2, -width / 2, depth, width, 4); g.fillStyle = glass ? rgba(T.ink, 0.14) : T.ink; g.fill();
+        if (glass) { g.strokeStyle = rgba(T.ink, 0.75); g.lineWidth = 1.5; g.stroke(); g.globalAlpha = 0.35; }
         this.guard('unit fittings', () => this.drawUnitFittings(g, this.unitGeom(l, x, c)));
+        g.globalAlpha = 1;
         if (sel?.kind === 'unit') {
           g.beginPath(); g.roundRect(-depth / 2 - 4, -width / 2 - 4, depth + plenum + 8, width + 8, 6); g.strokeStyle = T.accent; g.lineWidth = 3; g.stroke();
         }
@@ -1753,11 +1808,14 @@ export class Plan {
         while (a > Math.PI / 2) a -= Math.PI;
         while (a <= -Math.PI / 2) a += Math.PI;
         const along = { x: -Math.sin(turn), y: Math.cos(turn) }, fanSize = Math.min(depth * 0.78, 26);
-        this.fanAt = { x: c.x - along.x * width * 0.26, y: c.y - along.y * width * 0.26, size: fanSize };
-        g.save(); g.translate(c.x + along.x * width * 0.17, c.y + along.y * width * 0.17); g.rotate(a);
-        g.font = `800 8px ${FONT}`; g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.fillText('FAN COIL', 0, 0);
-        g.restore();
+        this.fanAt = { x: c.x - along.x * width * 0.26, y: c.y - along.y * width * 0.26, size: fanSize, alpha: glass ? 0.3 : null };
+        // (See-through, it goes without its name: what's under it is what's being looked at.)
+        if (!glass) {
+          g.save(); g.translate(c.x + along.x * width * 0.17, c.y + along.y * width * 0.17); g.rotate(a);
+          g.font = `800 8px ${FONT}`; g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.fillText('FAN COIL', 0, 0);
+          g.restore();
+        }
       });
       this.hits.push({ item: { kind: 'unit' }, x: c.x, y: c.y, r: Math.max(width / 2, 27) });
     }
@@ -1870,8 +1928,10 @@ export class Plan {
     }
   }
 
-  /// Two storeys: each dropper's top on the upper floor and its foot on the ground floor, numbered and in its duct's
-  /// colour, joined by a faint dashed line (the duct goes down through the house between them). Both ends drag.
+  /// Two storeys: each dropper's top on the upper floor and its foot on the ground floor, joined by a faint dashed line
+  /// (the duct goes down through the house between them). Each end is a square box in its duct's colour, numbered,
+  /// with its corners struck across the way a drawing marks a duct through a floor (Jake, 29 Dec 2026: "make the drop
+  /// a square box to show it as a better dropper") — the box the ducts downstairs come off. Both ends drag.
   /// The pipe runs drawn by hand: the condensate drain (blue, dashed) and the refrigerant line (copper, doubled), each
   /// with its length; the one being drawn follows the clicks.
   drawLines(g, x, d) {
@@ -1913,19 +1973,29 @@ export class Plan {
       g.save(); g.setLineDash([4, 5]); g.strokeStyle = 'rgba(16,16,16,0.22)'; g.lineWidth = 1.2;
       g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); g.restore();
       const on = sel?.kind === 'dropper' && sel.id === dr.id;
+      // The box: a little bigger than its duct, at the plan's scale, and never too small to read or grab.
+      const mm = sizeOf[dr.id] ?? 0;
+      const side = Math.max(report ? 18 : 24, Math.min(report ? 30 : 48, Math.max(0.4, (mm + 100) / 1000) * x.s)), h = side / 2;
+      // A pale duct colour (the big sizes are grey) takes dark lettering.
+      const fill = mm ? ductColour(mm) : T.ink, rgb = /^#[0-9a-f]{6}$/i.test(fill) ? [1, 3, 5].map((n) => parseInt(fill.slice(n, n + 2), 16)) : [0, 0, 0];
+      const pale = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2] > 165;
       for (const [c, kind] of [[a, 'dropTop'], [b, 'dropFoot']]) {
-        const r = report ? 9 : 12;
-        g.save(); g.shadowColor = 'rgba(0,0,0,0.15)'; g.shadowBlur = 3; g.shadowOffsetY = 1;
-        g.beginPath(); g.arc(c.x, c.y, r, 0, Math.PI * 2);
-        g.fillStyle = sizeOf[dr.id] ? ductColour(sizeOf[dr.id]) : T.ink; g.fill();
+        g.save(); g.shadowColor = 'rgba(0,0,0,0.18)'; g.shadowBlur = 4; g.shadowOffsetY = 1;
+        g.beginPath(); g.roundRect(c.x - h, c.y - h, side, side, 4);
+        g.fillStyle = fill; g.fill();
         g.restore();
-        g.beginPath(); g.arc(c.x, c.y, r, 0, Math.PI * 2); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke();
-        g.font = `800 ${report ? 8 : 10}px ${FONT}`; g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.beginPath(); g.roundRect(c.x - h, c.y - h, side, side, 4); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke();
+        // Struck across at the corners: a duct through the floor.
+        const k = h - 2.5, m = Math.max(3, side * 0.2);
+        g.save(); g.strokeStyle = pale ? 'rgba(14,17,22,0.4)' : 'rgba(255,255,255,0.6)'; g.lineWidth = 1.4; g.lineCap = 'round'; g.beginPath();
+        for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { g.moveTo(c.x + sx * k, c.y + sy * k); g.lineTo(c.x + sx * (k - m), c.y + sy * (k - m)); }
+        g.stroke(); g.restore();
+        g.font = `800 ${report ? 8 : 10}px ${FONT}`; g.fillStyle = pale ? T.ink : '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
         g.fillText('D' + (i + 1), c.x, c.y + 0.5);
-        if (on) { g.beginPath(); g.arc(c.x, c.y, r + 5, 0, Math.PI * 2); g.strokeStyle = T.accent; g.lineWidth = 3; g.stroke(); }
-        if (!report) this.hits.push({ item: { kind, id: dr.id }, x: c.x, y: c.y, r: 16 });
+        if (on) { g.beginPath(); g.roundRect(c.x - h - 5, c.y - h - 5, side + 10, side + 10, 8); g.strokeStyle = T.accent; g.lineWidth = 3; g.stroke(); }
+        if (!report) this.hits.push({ item: { kind, id: dr.id }, x: c.x, y: c.y, r: Math.max(16, h + 4) });
       }
-      if (!report && sizeOf[dr.id]) this.tag(g, 'Ø' + sizeOf[dr.id], a.x, a.y + 21, T.ink);
+      if (!report && mm) this.tag(g, 'Ø' + mm, a.x, a.y + h + 10, T.ink);
     });
   }
 
